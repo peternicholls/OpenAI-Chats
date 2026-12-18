@@ -29,9 +29,9 @@
 
 **Purpose**: Expose the new date mode in the existing web shell and establish the route/file surfaces the feature will use.
 
-- [ ] T001 Add a separate date-browsing navigation entry in web/src/components/layout/Sidebar.tsx
-- [ ] T002 Create the separate date-browsing page scaffold in web/src/app/date/page.tsx
-- [ ] T003 [P] Define date-browsing frontend models and expanded date sort enums in web/src/types/index.ts
+- [x] T001 Add a separate date-browsing navigation entry in web/src/components/layout/Sidebar.tsx
+- [x] T002 Create the separate date-browsing page scaffold in web/src/app/date/page.tsx
+- [x] T003 [P] Define date-browsing frontend models and expanded date sort enums in web/src/types/index.ts
 
 ---
 
@@ -41,18 +41,18 @@
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T004a Add failing backend contract tests for calendar params, date-sort validation, and response shapes in api/tests/test_conversations.py, api/tests/test_search.py, tests/integration/test_api_conversations.py, and tests/integration/test_api_search.py
-- [ ] T004 Extend date-aware request models for calendar params and search sort fields in api/models/requests.py
-- [ ] T005 [P] Extend response models for calendar periods, day buckets, unknown-date groups, and updated search metadata in api/models/responses.py
-- [ ] T006 [P] Extend shared sort validation to accept initiated_date and updated_date in api/middleware/validation.py and router allow-lists
-- [ ] T007 [P] Add date-browsing query keys in web/src/hooks/queryKeys.ts
-- [ ] T008a [P] Add failing frontend service and request-mapping tests for timezone propagation and date-browse query keys in web/__tests__/services/api.test.ts, web/__tests__/mocks/handlers.ts, and new web/__tests__/hooks/useDateBrowse.test.ts
-- [ ] T008 [P] Capture the viewer's IANA timezone in the web client and centralize date-browsing request mapping in web/src/lib/timezone.ts and web/src/services/api.ts
-- [ ] T009 [P] Add date-browsing API client methods and date-sort request mapping in web/src/services/api.ts
-- [ ] T010 Add update-time sort index coverage for date browsing in chatgpt_archive/db.py
+- [x] T004a Add failing backend contract tests for calendar params, date-sort validation, and response shapes in api/tests/test_conversations.py, api/tests/test_search.py, tests/integration/test_api_conversations.py, and tests/integration/test_api_search.py
+- [x] T004 Extend date-aware request models for calendar params and search sort fields in api/models/requests.py
+- [x] T005 [P] Extend response models for calendar periods, day buckets, unknown-date groups, and updated search metadata in api/models/responses.py
+- [x] T006 [P] Extend shared sort validation to accept initiated_date and updated_date in api/middleware/validation.py and router allow-lists
+- [x] T007 [P] Add date-browsing query keys in web/src/hooks/queryKeys.ts
+- [x] T008a [P] Add failing frontend service and request-mapping tests for timezone propagation and date-browse query keys in web/__tests__/services/api.test.ts, web/__tests__/mocks/handlers.ts, and new web/__tests__/hooks/useDateBrowse.test.ts
+- [x] T008 [P] Capture the viewer's IANA timezone in the web client and centralize date-browsing request mapping in web/src/lib/timezone.ts and web/src/services/api.ts
+- [x] T009 [P] Add date-browsing API client methods and date-sort request mapping in web/src/services/api.ts
+- [x] T010 Add update-time sort index coverage for date browsing in chatgpt_archive/db.py
 - [ ] T011a Add failing shared-library tests for timezone bucketing, updated-date ordering, unknown-date grouping, and deterministic pagination in tests/unit/test_search.py and tests/test_cli.py
-- [ ] T011 Implement timezone-aware initiated-date bucketing, updated-date sorting, and unknown-date query helpers in chatgpt_archive/search.py
-- [ ] T012 Implement date-browsing service adapters and sort alias handling in api/services/archive_service.py
+- [x] T011 Implement timezone-aware initiated-date bucketing, updated-date sorting, and unknown-date query helpers in chatgpt_archive/search.py
+- [x] T012 Implement date-browsing service adapters and sort alias handling in api/services/archive_service.py
 - [ ] T013 Add CLI subcommands or flags for date browsing and date-based sorting in chatgpt_archive/cli.py
 - [ ] T014 Implement deterministic ordering and pagination for day-detail and unknown-date result sets in chatgpt_archive/search.py and api/services/archive_service.py
 
@@ -68,15 +68,15 @@
 
 ### Implementation for User Story 1
 
-- [ ] T015a [US1] Add failing API and integration tests for calendar, by-date, and unknown-date endpoints in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
-- [ ] T015 [US1] Add calendar, by-date, and unknown-date endpoints to api/routers/conversations.py
-- [ ] T016a [P] [US1] Add failing hook and component tests for date-browse loading, day selection, unknown-date access, and conversation-open affordances in new web/__tests__/hooks/useDateBrowse.test.ts, new web/__tests__/components/DateBrowseCalendar.test.tsx, and new web/__tests__/components/DateBrowseResults.test.tsx
-- [ ] T016 [P] [US1] Create the date-browse hook for calendar, day, and unknown-date queries in web/src/hooks/useDateBrowse.ts
-- [ ] T017 [P] [US1] Create the calendar month/week view component in web/src/components/search/DateBrowseCalendar.tsx
-- [ ] T018 [P] [US1] Create the date result list and unknown-date group component, including conversation-open affordances, in web/src/components/search/DateBrowseResults.tsx
-- [ ] T019 [US1] Export date-browse UI components in web/src/components/search/index.ts
-- [ ] T020a [US1] Add failing Playwright coverage for entering date mode, opening a day result, reaching the unknown-date group, and returning to the broader browse flow in new web/__tests__/e2e/date-browse.spec.ts
-- [ ] T020 [US1] Compose the dedicated /date browsing mode, make the unknown-date group reachable, and preserve the last broader browsing destination in web/src/app/date/page.tsx and web/src/components/layout/Sidebar.tsx
+- [x] T015a [US1] Add failing API and integration tests for calendar, by-date, and unknown-date endpoints in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
+- [x] T015 [US1] Add calendar, by-date, and unknown-date endpoints to api/routers/conversations.py
+- [x] T016a [P] [US1] Add failing hook and component tests for date-browse loading, day selection, unknown-date access, and conversation-open affordances in new web/__tests__/hooks/useDateBrowse.test.ts, new web/__tests__/components/DateBrowseCalendar.test.tsx, and new web/__tests__/components/DateBrowseResults.test.tsx
+- [x] T016 [P] [US1] Create the date-browse hook for calendar, day, and unknown-date queries in web/src/hooks/useDateBrowse.ts
+- [x] T017 [P] [US1] Create the calendar month/week view component in web/src/components/search/DateBrowseCalendar.tsx
+- [x] T018 [P] [US1] Create the date result list and unknown-date group component, including conversation-open affordances, in web/src/components/search/DateBrowseResults.tsx
+- [x] T019 [US1] Export date-browse UI components in web/src/components/search/index.ts
+- [x] T020a [US1] Add failing Playwright coverage for entering date mode, opening a day result, reaching the unknown-date group, and returning to the broader browse flow in new web/__tests__/e2e/date-browse.spec.ts
+- [x] T020 [US1] Compose the dedicated /date browsing mode, make the unknown-date group reachable, and preserve the last broader browsing destination in web/src/app/date/page.tsx and web/src/components/layout/Sidebar.tsx
 
 **Checkpoint**: User Story 1 should provide a usable calendar-style browse mode on its own and return to the prior broader browsing surface without losing orientation
 
