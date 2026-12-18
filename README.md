@@ -8,7 +8,7 @@ The current focus of the project is not just search and export. It is building a
 
 - **Web-first archive workflow**: the main product surface is the local web app, backed by FastAPI and Next.js.
 - **Faithful archive handling**: parsing and rendering decisions are grounded in observed ChatGPT export data rather than simplified assumptions.
-- **Local ownership**: data stays in SQLite on your machine, with optional OpenAI-powered embeddings when you choose to enable semantic search.
+- **Local ownership**: data stays in SQLite on your machine. Semantic search supports local Ollama embeddings or optional OpenAI embeddings.
 - **Multiple access paths**: use the browser UI for day-to-day browsing, the REST API for integrations, and the CLI/library for batch operations.
 
 ## What You Get
@@ -116,7 +116,7 @@ The default database path is `~/.chatgpt-archive/chats.db`. Override it with `CH
 ## Search Modes
 
 - **Keyword search**: SQLite FTS-based text search
-- **Semantic search**: embedding-backed meaning search with OpenAI
+- **Semantic search**: embedding-backed meaning search with the provider selected under **Settings → Embeddings**
 - **Hybrid search**: combines keyword and semantic results
 
 Semantic search is optional and requires an OpenAI API key.

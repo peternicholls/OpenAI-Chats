@@ -174,6 +174,12 @@ curl http://localhost/api/health
 
 If you are running the backend directly instead of through nginx, use `curl http://localhost:8000/api/health`.
 
+### Local Ollama embeddings
+
+Run Ollama on the same machine and install an embedding model, for example `ollama pull nomic-embed-text`. In the app choose **Settings → Embeddings → Local Ollama**, select the model, and start indexing. This sends visible message text only to the configured Ollama server, not to OpenAI. Cloud models are excluded from the picker.
+
+The API defaults to `http://127.0.0.1:11434` outside Docker. Compose defaults to `http://host.docker.internal:11434` for Docker Desktop. Set `OLLAMA_BASE_URL` before starting the API to point at a different trusted local Ollama endpoint. The browser never connects directly to Ollama. The queue and vectors live in SQLite; use one API server process per database for local indexing.
+
 ### Permission Denied on Volume
 
 ```bash

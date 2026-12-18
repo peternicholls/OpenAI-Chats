@@ -261,6 +261,20 @@ Streams the same progress objects as Server-Sent Events and ends on terminal sta
 
 Returns embedding coverage stats.
 
+### Local Ollama embeddings
+
+Select `embedding_provider: "ollama"` and an installed `ollama_model` through `/api/settings` to use the local index for semantic and hybrid search. The local routes do not use an OpenAI key.
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/embeddings/local/models` | List installed local embedding models from Ollama. |
+| `GET /api/embeddings/local/coverage` | Return indexed and total eligible messages by UTC conversation year for the selected model. |
+| `GET /api/embeddings/local/job` | Return the current persisted job or `null`. |
+| `POST /api/embeddings/local/job` | Start an index of missing messages; send `{"rebuild": true}` to include already indexed messages. |
+| `POST /api/embeddings/local/job/control` | Send the current `run_id` and `action` (`pause`, `resume`, or `stop`). |
+
+The single local queue saves each batch before the next starts. Pause and stop take effect after the current batch. An interrupted run can be restarted from its durable checkpoint; a full rerun replaces vectors only as new batches commit. Changing the installed model revision requires a new job rather than mixing vectors.
+
 ### GET /api/embeddings/estimate
 
 Estimates embedding cost.
