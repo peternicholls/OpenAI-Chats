@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/services/api";
+import { queryKeys } from "@/hooks/queryKeys";
 import { useImportProgress } from "@/hooks/useSSE";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ImportProgress } from "@/components/import/ImportProgress";
 import { toast } from "sonner";
+import type { ArchiveImportProgress } from "@/types";
 
 const MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024;
 
@@ -61,64 +64,63 @@ export function ImportDialog({ triggerLabel = "Import Archive" }: ImportDialogPr
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadPercent, setUploadPercent] = useState(0);
-  const [polling, setPolling] = useState(false);
+  const [upload, setUpload] = useState<ArchiveImportProgress | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const progress = useImportProgress(polling);
-  const lastProgressStatus = useRef<string | null>(null);
+  const progress = useImportProgress(upload);
+  const handledUpload = useRef<ArchiveImportProgress | null>(null);
+  const queryClient = useQueryClient();
 
   const fileValidationError = useMemo(() => validateZipFile(file), [file]);
 
   useEffect(() => {
-    if (!progress) return;
-    if (progress.status === lastProgressStatus.current) return;
-    lastProgressStatus.current = progress.status;
+    if (!upload || !progress || handledUpload.current === upload) return;
+    if (progress.status !== "complete" && progress.status !== "error") return;
+    handledUpload.current = upload;
 
     if (progress.status === "complete") {
       toast.success(progress.message || "Import complete");
-    } else if (progress.status === "error") {
+      if (progress.delta && !progress.delta.no_changes) {
+        for (const queryKey of [queryKeys.conversations.all, queryKeys.search.all,
+          queryKeys.dateBrowse.all, queryKeys.favorites.all]) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
+      }
+    } else {
       toast.error(progress.message || "Import failed");
     }
-  }, [progress]);
+  }, [progress, queryClient, upload]);
+
+  const isProcessing = progress?.status === "pending" || progress?.status === "processing";
 
   const resetDialogState = () => {
     setFile(null);
-    setUploading(false);
     setUploadPercent(0);
-    setPolling(false);
+    if (!isProcessing) setUpload(null);
     setUploadError(null);
   };
 
   const runImport = async () => {
     const validationError = validateZipFile(file);
-    if (validationError) {
-      setUploadError(validationError);
+    if (!file || validationError) {
+      setUploadError(validationError || "Please choose an archive file.");
       return;
     }
 
     setUploadError(null);
-    setPolling(false);
+    setUpload(null);
     setUploading(true);
     setUploadPercent(0);
     try {
-      await api.uploadArchiveWithProgress(file as File, setUploadPercent);
-      setUploading(false);
+      const accepted = await api.uploadArchiveWithProgress(file, setUploadPercent);
       setUploadPercent(100);
-      setPolling(true);
+      setUpload(accepted);
       toast.success("Import started");
     } catch (error) {
-      setUploading(false);
-      setPolling(false);
       setUploadError(mapImportError(error));
+    } finally {
+      setUploading(false);
     }
   };
-
-  const isTerminalProgress =
-    progress?.status === "complete" ||
-    progress?.status === "error" ||
-    progress?.status === "idle";
-  const isProcessing = polling && !isTerminalProgress;
-  const effectiveUploadError =
-    uploadError || (progress?.status === "error" ? progress.message : null);
 
   return (
     <Dialog
@@ -149,7 +151,7 @@ export function ImportDialog({ triggerLabel = "Import Archive" }: ImportDialogPr
             onChange={(event) => {
               setUploadError(null);
               setUploadPercent(0);
-              lastProgressStatus.current = null;
+              setUpload(null);
               setFile(event.target.files?.[0] || null);
             }}
           />
@@ -166,7 +168,7 @@ export function ImportDialog({ triggerLabel = "Import Archive" }: ImportDialogPr
           progress={progress}
           fileName={file?.name}
           uploadPercent={uploadPercent}
-          uploadError={effectiveUploadError}
+          uploadError={uploadError}
           onRetry={runImport}
         />
 
@@ -176,7 +178,7 @@ export function ImportDialog({ triggerLabel = "Import Archive" }: ImportDialogPr
             onClick={() => {
               resetDialogState();
             }}
-            disabled={uploading}
+            disabled={uploading || isProcessing}
           >
             Reset
           </Button>

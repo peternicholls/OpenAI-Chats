@@ -56,11 +56,48 @@ export const mockSearchResults = [
         conversation_id: 'conv-001-test',
         title: 'Test Conversation 1',
         create_time: 1700000000,
+        update_time: 1700001000,
         match_count: 1,
         preview: 'Hello, how are you?',
         relevance_score: 0.95,
     },
 ]
+
+export const mockCalendarResponse = {
+    period_unit: 'month',
+    period_start: '2026-05-01',
+    period_end: '2026-05-31',
+    timezone: 'UTC',
+    range_start: null,
+    range_end: null,
+    days: [
+        {
+            date: '2026-05-14',
+            conversation_count: 2,
+            has_conversations: true,
+            is_selected: false,
+            is_in_range: true,
+        },
+    ],
+    unknown_date_count: 1,
+}
+
+export const mockDateBrowseResponse = {
+    selected_date: '2026-05-14',
+    timezone: 'UTC',
+    total: mockConversations.length,
+    offset: 0,
+    limit: 20,
+    items: mockConversations,
+}
+
+export const mockUnknownDateGroupResponse = {
+    label: 'Unknown date',
+    total: 1,
+    offset: 0,
+    limit: 20,
+    items: [mockConversations[0]],
+}
 
 export const mockTags = [
     { name: 'work', count: 5 },
@@ -88,6 +125,50 @@ export const handlers = [
         })
     }),
 
+    // Calendar browsing summary
+    http.get(`${API_URL}/api/conversations/calendar`, ({ request }) => {
+        const url = new URL(request.url)
+
+        return HttpResponse.json({
+            ...mockCalendarResponse,
+            period_unit: url.searchParams.get('period_unit') || mockCalendarResponse.period_unit,
+            period_start: url.searchParams.get('period_start') || mockCalendarResponse.period_start,
+            timezone: url.searchParams.get('timezone') || mockCalendarResponse.timezone,
+            range_start: url.searchParams.get('range_start'),
+            range_end: url.searchParams.get('range_end'),
+        })
+    }),
+
+    // Day-detail browsing
+    http.get(`${API_URL}/api/conversations/by-date`, ({ request }) => {
+        const url = new URL(request.url)
+        const limit = parseInt(url.searchParams.get('limit') || '20', 10)
+        const offset = parseInt(url.searchParams.get('offset') || '0', 10)
+
+        return HttpResponse.json({
+            ...mockDateBrowseResponse,
+            selected_date: url.searchParams.get('date') || mockDateBrowseResponse.selected_date,
+            timezone: url.searchParams.get('timezone') || mockDateBrowseResponse.timezone,
+            limit,
+            offset,
+            items: mockConversations.slice(offset, offset + limit),
+        })
+    }),
+
+    // Unknown-date group
+    http.get(`${API_URL}/api/conversations/by-date/unknown`, ({ request }) => {
+        const url = new URL(request.url)
+        const limit = parseInt(url.searchParams.get('limit') || '20', 10)
+        const offset = parseInt(url.searchParams.get('offset') || '0', 10)
+
+        return HttpResponse.json({
+            ...mockUnknownDateGroupResponse,
+            limit,
+            offset,
+            items: mockUnknownDateGroupResponse.items.slice(offset, offset + limit),
+        })
+    }),
+
     // Get conversation by ID
     http.get(`${API_URL}/api/conversations/:id`, ({ params }) => {
         const { id } = params
@@ -110,6 +191,7 @@ export const handlers = [
             items: mockSearchResults,
         })
     }),
+
 
     // List tags
     http.get(`${API_URL}/api/tags`, () => {

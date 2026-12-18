@@ -1,16 +1,31 @@
 // API client service with fetch wrapper
 
 import type {
+    ArchiveImportProgress,
+    CalendarPeriodResponse,
+    DateBrowseCalendarFilters,
+    DateBrowseDayFilters,
+    DateBrowseResponse,
     Conversation,
     ConversationDetail,
     PaginatedResponse,
     SearchResult,
+    SearchSortField,
+    SortField,
+    SortOrder,
     Tag,
     ImportProgress,
     ExportFormat,
     SearchType,
+    UnknownDateBrowseFilters,
+    UnknownDateGroupResponse,
     UserSettings,
 } from "@/types";
+import {
+    buildCalendarQueryParams,
+    buildDateBrowseDayQueryParams,
+    buildUnknownDateQueryParams,
+} from "@/lib/timezone";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 export const API_BASE_URL = API_URL;
@@ -48,8 +63,8 @@ class APIClient {
 
     // Conversations
     async listConversations(params: {
-        sortBy?: string;
-        order?: string;
+        sortBy?: SortField;
+        order?: SortOrder;
         limit?: number;
         offset?: number;
         tag?: string;
@@ -79,6 +94,8 @@ class APIClient {
         limit?: number;
         offset?: number;
         searchType?: SearchType;
+        sortBy?: SearchSortField;
+        order?: SortOrder;
     }): Promise<PaginatedResponse<SearchResult>> {
         return this.request("/api/search", {
             method: "POST",
@@ -89,8 +106,31 @@ class APIClient {
                 limit: params.limit || 20,
                 offset: params.offset || 0,
                 search_type: params.searchType || "keyword",
+                sort_by: params.sortBy || "relevance",
+                order: params.order || "desc",
             }),
         });
+    }
+
+    async getConversationCalendar(
+        params: DateBrowseCalendarFilters
+    ): Promise<CalendarPeriodResponse> {
+        const query = buildCalendarQueryParams(params);
+        return this.request(`/api/conversations/calendar?${query}`);
+    }
+
+    async getConversationsByDate(
+        params: DateBrowseDayFilters
+    ): Promise<DateBrowseResponse> {
+        const query = buildDateBrowseDayQueryParams(params);
+        return this.request(`/api/conversations/by-date?${query}`);
+    }
+
+    async getUnknownDateConversations(
+        params: UnknownDateBrowseFilters = {}
+    ): Promise<UnknownDateGroupResponse> {
+        const query = buildUnknownDateQueryParams(params);
+        return this.request(`/api/conversations/by-date/unknown?${query}`);
     }
 
     // Tags
@@ -144,18 +184,18 @@ class APIClient {
     }
 
     // Import
-    async uploadArchive(file: File): Promise<ImportProgress> {
+    async uploadArchive(file: File): Promise<ArchiveImportProgress> {
         return this.uploadArchiveWithProgress(file);
     }
 
     async uploadArchiveWithProgress(
         file: File,
         onProgress?: (percent: number) => void
-    ): Promise<ImportProgress> {
+    ): Promise<ArchiveImportProgress> {
         const formData = new FormData();
         formData.append("file", file);
 
-        return new Promise<ImportProgress>((resolve, reject) => {
+        return new Promise<ArchiveImportProgress>((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             xhr.open("POST", `${this.baseUrl}/api/import`);
 
@@ -174,8 +214,12 @@ class APIClient {
                 }
 
                 if (xhr.status >= 200 && xhr.status < 300) {
+                    if (!payload || typeof payload !== "object" || !("status" in payload)) {
+                        reject(new Error("Import server did not return an upload status"));
+                        return;
+                    }
                     onProgress?.(100);
-                    resolve(payload as ImportProgress);
+                    resolve(payload as ArchiveImportProgress);
                     return;
                 }
 
@@ -197,7 +241,7 @@ class APIClient {
         });
     }
 
-    async getImportProgress(): Promise<ImportProgress> {
+    async getImportProgress(): Promise<ArchiveImportProgress> {
         return this.request("/api/import/progress");
     }
 
