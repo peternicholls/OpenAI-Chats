@@ -1,6 +1,6 @@
 # OpenAI-Chats Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-05-01
+Auto-generated from all feature plans. Last updated: 2026-12-18
 
 ## Active Technologies
 
@@ -89,6 +89,7 @@ docker-compose up -d
 
 ## Recent Changes
 
+- **007-incremental-archive-import**: Planned local ZIP/folder refresh with an atomic SQLite merge and committed delta counts on existing import surfaces
 - **005-browse-by-date**: Planned separate date-browsing mode with local-timezone calendar bucketing
   - Adds calendar summary/day-detail API contracts plus unknown-date grouping
   - Extends non-date search/list flows with initiated-date and updated-date ordering

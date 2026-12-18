@@ -43,7 +43,7 @@ The design is centered on a practical archive-reading experience rather than a g
 - Large archives are treated as a first-class case, with pagination and virtualized list rendering for broader browsing.
 - Conversation detail pages are designed for reading transcripts, exporting, favoriting, and cleanup actions.
 - Import, export, and embedding flows are integrated into the app instead of being treated as separate utilities.
-- Frontend formatting work is informed by direct inspection of real ChatGPT export structures, including hidden/internal nodes and branching behavior captured in [Ground-truth-from-ChatGPT-archive.md](/Users/peternicholls/Dev/OpenAI-Chats/Ground-truth-from-ChatGPT-archive.md).
+- Frontend formatting work is informed by direct inspection of real ChatGPT export structures, including hidden/internal nodes and branching behavior captured in [Ground-truth-from-ChatGPT-archive.md](./OpenAI-Chats/Ground-truth-from-ChatGPT-archive.md).
 
 ## Quick Start
 
@@ -133,12 +133,12 @@ Semantic search is optional and requires an OpenAI API key.
 
 ## Repository Layout
 
-- [chatgpt_archive](/Users/peternicholls/Dev/OpenAI-Chats/chatgpt_archive): CLI, database, importer, search, exporters
-- [api](/Users/peternicholls/Dev/OpenAI-Chats/api): FastAPI backend for the local web app
-- [web](/Users/peternicholls/Dev/OpenAI-Chats/web): Next.js frontend
-- [docs](/Users/peternicholls/Dev/OpenAI-Chats/docs): API, deployment, troubleshooting, and usage docs
-- [tests](/Users/peternicholls/Dev/OpenAI-Chats/tests): CLI/library/integration tests
-- [Ground-truth-from-ChatGPT-archive.md](/Users/peternicholls/Dev/OpenAI-Chats/Ground-truth-from-ChatGPT-archive.md): archive data findings that inform import and rendering decisions
+- [chatgpt_archive](./OpenAI-Chats/chatgpt_archive): CLI, database, importer, search, exporters
+- [api](./OpenAI-Chats/api): FastAPI backend for the local web app
+- [web](./OpenAI-Chats/web): Next.js frontend
+- [docs](./OpenAI-Chats/docs): API, deployment, troubleshooting, and usage docs
+- [tests](./OpenAI-Chats/tests): CLI/library/integration tests
+- [Ground-truth-from-ChatGPT-archive.md](./OpenAI-Chats/Ground-truth-from-ChatGPT-archive.md): archive data findings that inform import and rendering decisions
 
 ## Testing
 
