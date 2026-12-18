@@ -192,44 +192,40 @@ conn.close()
 
 ### Functions
 
-#### `import_archive(archive_path: Path, db_path: Path, progress_callback: Optional[Callable] = None) -> tuple`
+#### `refresh_archive(source: Path, db_path: Path | None = None, progress_callback: Callable[[int, int], None] | None = None) -> ImportResult`
 
-Import a ChatGPT export archive into the database.
+Refresh from a local ChatGPT export ZIP or extracted directory. The source must have one root or one-level wrapped `conversations.json`. The refresh is atomic and does not run embeddings.
 
 **Args**:
-- `archive_path`: Path to extracted ChatGPT export directory
+- `source`: Path to the ZIP or extracted export directory
 - `db_path`: Path to database file (created if doesn't exist)
 - `progress_callback`: Optional callback function called with (current, total) on progress
 
-**Returns**: Tuple of (conversations_imported, messages_imported)
+**Returns**: `ImportResult` with `conversations_processed` (legacy record count) and `delta` (unique conversations added, updated, and unchanged; messages added; and `no_changes`). Progress reports unique conversations and is provisional until the function returns.
 
 **Raises**:
-- `InvalidArchiveError`: Archive directory missing or invalid
-- `InvalidJSONError`: conversations.json is malformed
-- `Exception`: Other import errors
+- `InvalidArchiveError`: Unreadable ZIP or missing/ambiguous archive payload
+- `InvalidJSONError`: Malformed or invalid conversation data, including conflicting duplicates
+- `ImportError`: Archive write failed and changes were rolled back
 
 **Example**:
 ```python
 from pathlib import Path
-from chatgpt_archive.importer import import_archive
+from chatgpt_archive.importer import refresh_archive
 
-archive_path = Path("~/Downloads/chatgpt-export").expanduser()
+archive_path = Path("~/Downloads/chatgpt-export.zip").expanduser()
 db_path = Path("~/.chatgpt-archive/chats.db").expanduser()
 
 def progress(current, total):
     print(f"Progress: {current}/{total}")
 
-try:
-    convs, msgs = import_archive(archive_path, db_path, progress)
-    print(f"Imported {convs} conversations, {msgs} messages")
-except Exception as e:
-    print(f"Import failed: {e}")
+result = refresh_archive(archive_path, db_path, progress)
+print(result.delta.as_dict())
 ```
 
-### Exceptions
+#### `import_archive(archive_dir, db_path=None, progress_callback=None, embed=False, embed_model="text-embedding-3-small")`
 
-- `InvalidArchiveError`: Raised when archive directory is invalid
-- `InvalidJSONError`: Raised when conversations.json is malformed
+The compatibility wrapper keeps the `(conversations_processed, messages_added)` tuple. Explicitly requesting `embed=True` runs embedding generation separately after the import commits; use `refresh_archive` for local-only refreshes.
 
 ---
 

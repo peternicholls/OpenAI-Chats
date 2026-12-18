@@ -213,14 +213,15 @@ Lists favorited conversations using the same paginated shape as `/api/conversati
 
 ### POST /api/import
 
-Starts an archive import from a ZIP upload.
+Starts an additive refresh of the local archive from a ChatGPT ZIP upload. The ZIP must contain one `conversations.json` at the root or inside a single wrapper folder.
 
 Request type: `multipart/form-data` with field `file`
 
 Constraints:
 
 - ZIP only
-- 500 MB max upload size
+- 500 MiB application upload limit; use the CLI for larger ZIPs or extracted folders.
+- Only one web import may be pending or processing at a time (`409 Conflict` for another upload).
 
 Response status: `202 Accepted`
 
@@ -238,11 +239,23 @@ Response body:
 
 ### GET /api/import/progress
 
-Returns the current import progress as JSON.
+Returns the current import progress as JSON. A `complete` response from a refresh includes a committed `delta`:
+
+```json
+{
+  "conversations_added": 2,
+  "conversations_updated": 6,
+  "conversations_unchanged": 1770,
+  "messages_added": 17,
+  "no_changes": false
+}
+```
+
+An unchanged repeat reports `no_changes: true`. Failed imports report `status: "error"` with a reason and no delta, and leave saved archive content unchanged. Legacy completed progress without a delta is restored as `idle` on restart.
 
 ### GET /api/import/progress/stream
 
-Streams import progress as Server-Sent Events.
+Streams the same progress objects as Server-Sent Events and ends on terminal status. Processing counts are provisional; the delta is present only on completion.
 
 ### GET /api/embeddings/stats
 

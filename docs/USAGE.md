@@ -80,11 +80,11 @@ Import conversations from a ChatGPT export archive.
 
 **Syntax**:
 ```bash
-chatgpt-archive import ARCHIVE_DIR [OPTIONS]
+chatgpt-archive [--db PATH] [--json] import ARCHIVE_PATH
 ```
 
 **Arguments**:
-- `ARCHIVE_DIR` (required): Path to the extracted ChatGPT export directory containing `conversations.json`
+- `ARCHIVE_PATH` (required): A downloaded ChatGPT ZIP or an extracted export folder with one `conversations.json` at the root or inside a single wrapper folder.
 
 **Options**:
 - `--json`: Output results in JSON format
@@ -92,19 +92,19 @@ chatgpt-archive import ARCHIVE_DIR [OPTIONS]
 **Exit Codes**:
 - `0`: Success
 - `1`: Invalid archive (missing conversations.json or wrong format)
-- `2`: Invalid JSON (malformed conversations.json)
+- `2`: Invalid conversation data (malformed JSON, invalid records, or conflicting duplicates)
 - `3`: Import failed (database error or other failure)
 
 **Examples**:
 ```bash
 # Basic import
-chatgpt-archive import ~/Downloads/chatgpt-export
+chatgpt-archive import ~/Downloads/chatgpt-export.zip
 
 # Import to custom database
 chatgpt-archive --db ./project.db import ~/Downloads/export
 
 # Get JSON output
-chatgpt-archive import ./archive --json
+chatgpt-archive --json import ./archive
 ```
 
 **Output (Human)**:
@@ -116,8 +116,10 @@ Importing from ~/Downloads/chatgpt-export...
   Processed 1500/1778 conversations...
 
 ✓ Import complete!
-  Conversations: 1,778
-  Messages: 63,493
+  Conversations added: 2
+  Conversations updated: 6
+  Conversations unchanged: 1770
+  Messages added: 17
   Database: ~/.chatgpt-archive/chats.db (45.2 MB)
 ```
 
@@ -126,17 +128,24 @@ Importing from ~/Downloads/chatgpt-export...
 {
   "status": "success",
   "conversations_imported": 1778,
-  "messages_imported": 63493,
+  "messages_imported": 17,
+  "delta": {
+    "conversations_added": 2,
+    "conversations_updated": 6,
+    "conversations_unchanged": 1770,
+    "messages_added": 17,
+    "no_changes": false
+  },
   "database_path": "~/.chatgpt-archive/chats.db",
   "database_size_bytes": 47397632
 }
 ```
 
 **Behavior**:
-- Idempotent: Re-importing the same archive updates existing conversations
-- Title fallback: Uses first user message if title is missing, or "[Untitled]"
-- Attachment detection: Extracts file references from message content
-- Progress updates: Shows progress every 100 conversations (stderr)
+- Import a fresh export into the same database to add new chats and messages. Existing messages, records absent from the export, local tags, and favorites are kept. Conversation metadata changes only when the export has a strictly newer known update time or the saved time was unknown.
+- An unchanged repeat reports “No changes to the archive.” `conversations_imported` is the legacy processed record count, not a count of additions; `messages_imported` matches `delta.messages_added`. The delta counts unique conversations.
+- Invalid conversations or write failures leave the existing archive unchanged. Import runs locally, does not modify the export, and ignores attachment contents. New message text is available to keyword search on completion.
+- Progress updates appear every 100 unique conversations on stderr. Use the CLI for exports beyond the web upload limit.
 
 ---
 
