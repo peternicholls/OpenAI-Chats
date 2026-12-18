@@ -46,7 +46,7 @@ Output results in JSON format instead of human-readable text. Useful for scripti
 **Examples**:
 ```bash
 # Get import results as JSON
-chatgpt-archive import ./archive --json
+chatgpt-archive --json import ./archive
 
 # Process search results with jq
 chatgpt-archive search "python" --json | jq '.results[].title'
