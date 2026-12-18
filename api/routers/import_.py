@@ -1,13 +1,12 @@
 """Import and progress endpoints."""
 
-import os
 import tempfile
 import zipfile
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
 
-from api.models.responses import ImportProgress
+from api.models.responses import ArchiveImportProgress
 from api.services import archive_service
 
 router = APIRouter(tags=["Import"])
@@ -17,16 +16,17 @@ MAX_FILE_SIZE_BYTES = 500 * 1024 * 1024
 CHUNK_SIZE_BYTES = 1024 * 1024
 
 
-@router.post("/api/import", status_code=202, response_model=ImportProgress)
+@router.post("/api/import", status_code=202, response_model_exclude_unset=True)
 async def import_archive(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(..., description="ZIP file containing ChatGPT export"),
-) -> ImportProgress:
+) -> ArchiveImportProgress:
     """Import a ChatGPT archive from an uploaded ZIP file."""
     if not file.filename or not file.filename.lower().endswith(".zip"):
         raise HTTPException(status_code=400, detail="File must be a ZIP archive")
 
     tmp_path: str | None = None
+    scheduled = False
     try:
         # Save upload to temp location while enforcing a hard size limit.
         with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
@@ -55,19 +55,18 @@ async def import_archive(
                 status_code=400, detail="File must be a valid ZIP archive"
             )
 
-        # Run import in background
+        pending = archive_service.claim_import()
+        if pending is None:
+            raise HTTPException(
+                status_code=409, detail="An archive import is already active"
+            )
         background_tasks.add_task(archive_service.import_archive_from_zip, tmp_path)
+        scheduled = True
 
-        return ImportProgress(
-            status="pending",
-            current=0,
-            total=0,
-            percent=0.0,
-            message="Import queued...",
-        )
-    except HTTPException:
-        if tmp_path and Path(tmp_path).exists():
-            os.unlink(tmp_path)
-        raise
+        return ArchiveImportProgress(**pending)
     finally:
-        await file.close()
+        try:
+            if tmp_path and not scheduled:
+                Path(tmp_path).unlink(missing_ok=True)
+        finally:
+            await file.close()

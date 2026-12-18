@@ -2,6 +2,9 @@
 
 import re
 
+CONVERSATION_SORT_FIELDS = ["date", "initiated_date", "updated_date", "title", "messages"]
+SEARCH_SORT_FIELDS = ["relevance", "initiated_date", "updated_date"]
+
 # Patterns for common injection attacks
 SQL_INJECTION_PATTERN = re.compile(
     r"(--|;|/\*|\*/|\b(DROP|DELETE|INSERT|UPDATE|SELECT|UNION)\b\s)",

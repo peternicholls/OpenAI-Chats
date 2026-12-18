@@ -1,9 +1,58 @@
 """Integration tests for the import API endpoints (T247-T250)."""
 
 import io
+import json
 import zipfile
 
 import pytest
+
+
+def _zip_with_payload(payload):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("export/conversations.json", json.dumps(payload))
+    return archive.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_refresh_endpoint_reports_committed_delta_and_indexes_messages(client):
+    payload = [{"id": "refresh-test", "title": "Refresh", "mapping": {
+        "new": {"message": {"content": {"parts": ["refreshorchid"]}}},
+    }}]
+    files = {"file": ("archive.zip", _zip_with_payload(payload), "application/zip")}
+    queued = await client.post("/api/import", files=files)
+    assert queued.status_code == 202
+    assert queued.json()["status"] == "pending"
+    assert "delta" not in queued.json()
+
+    progress = (await client.get("/api/import/progress")).json()
+    assert progress["status"] == "complete"
+    assert progress["delta"] == {
+        "conversations_added": 1, "conversations_updated": 0,
+        "conversations_unchanged": 0, "messages_added": 1, "no_changes": False,
+    }
+    stream = await client.get("/api/import/progress/stream")
+    assert json.loads(stream.text.removeprefix("data: ").strip()) == progress
+    detail = await client.get("/api/conversations/refresh-test")
+    assert detail.status_code == 200, detail.text
+    assert "refreshorchid" in detail.text
+    search = await client.post("/api/search", json={"query": "refreshorchid", "search_type": "keyword"})
+    assert search.status_code == 200, search.text
+    assert "refresh-test" in search.text
+
+    assert (await client.post("/api/import", files=files)).status_code == 202
+    repeat = (await client.get("/api/import/progress")).json()
+    assert repeat["delta"]["no_changes"] is True
+    assert repeat["delta"]["conversations_unchanged"] == 1
+
+    bad_files = {"file": ("archive.zip", _zip_with_payload([*payload, None]), "application/zip")}
+    assert (await client.post("/api/import", files=bad_files)).status_code == 202
+    failed = (await client.get("/api/import/progress")).json()
+    assert failed["status"] == "error"
+    assert "record 2" in failed["message"]
+    assert "delta" not in failed
+    stream = await client.get("/api/import/progress/stream")
+    assert json.loads(stream.text.removeprefix("data: ").strip()) == failed
 
 
 class TestImportValidZip:

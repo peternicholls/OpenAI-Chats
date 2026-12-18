@@ -45,9 +45,54 @@ class SearchResult(BaseModel):
     conversation_id: str
     title: str | None
     create_time: float | None
+    update_time: float | None = Field(None, description="Conversation last-updated time")
     match_count: int = Field(..., description="Number of matching messages")
     preview: str = Field(..., description="Snippet of matching content")
     relevance_score: float | None = Field(None, description="For semantic search")
+
+
+class CalendarDayBucket(BaseModel):
+    """One visible local day in the calendar response."""
+
+    date: str = Field(..., description="Local calendar date")
+    conversation_count: int = Field(..., ge=0, description="Number of conversations")
+    has_conversations: bool = Field(..., description="Whether the day has results")
+    is_selected: bool = Field(False, description="Whether this day is currently selected")
+    is_in_range: bool = Field(False, description="Whether this day falls within the active range")
+
+
+class CalendarPeriodResponse(BaseModel):
+    """Calendar summary for a visible period."""
+
+    period_unit: str = Field(..., description="month or week")
+    period_start: str = Field(..., description="Inclusive period start")
+    period_end: str = Field(..., description="Inclusive period end")
+    timezone: str = Field(..., description="Viewer IANA timezone")
+    range_start: str | None = Field(None, description="Optional filter range start")
+    range_end: str | None = Field(None, description="Optional filter range end")
+    days: list[CalendarDayBucket] = Field(default_factory=list)
+    unknown_date_count: int = Field(..., ge=0)
+
+
+class DateBrowseResponse(BaseModel):
+    """Paginated conversations for a selected local day."""
+
+    selected_date: str = Field(..., description="Selected local date")
+    timezone: str = Field(..., description="Viewer IANA timezone")
+    total: int
+    offset: int
+    limit: int
+    items: list[ConversationSummary] = Field(default_factory=list)
+
+
+class UnknownDateGroupResponse(BaseModel):
+    """Paginated conversations with no usable initiated date."""
+
+    label: str = Field(..., description="Display label for the unknown-date group")
+    total: int
+    offset: int
+    limit: int
+    items: list[ConversationSummary] = Field(default_factory=list)
 
 
 class PaginatedResponse(BaseModel):
@@ -74,6 +119,18 @@ class ImportProgress(BaseModel):
     total: int = Field(0, description="Total conversations")
     percent: float = Field(0.0, description="Completion percentage")
     message: str | None = Field(None, description="Status message")
+
+
+class ImportDelta(BaseModel):
+    conversations_added: int = Field(ge=0)
+    conversations_updated: int = Field(ge=0)
+    conversations_unchanged: int = Field(ge=0)
+    messages_added: int = Field(ge=0)
+    no_changes: bool
+
+
+class ArchiveImportProgress(ImportProgress):
+    delta: ImportDelta | None = Field(None, description="Committed changes on completion")
 
 
 class ErrorResponse(BaseModel):

@@ -74,3 +74,19 @@ class TestSearchLimit:
         assert response.status_code == 200
         data = response.json()
         assert len(data["items"]) <= 1
+
+
+class TestSearchDateSortContracts:
+    """API-SCH-005: explicit date sort support in search."""
+
+    @pytest.mark.asyncio
+    async def test_search_accepts_updated_date_sort(self, client):
+        """Search accepts updated-date ordering without rejecting the request."""
+        response = await client.post(
+            "/api/search",
+            json={"query": "Python", "sort_by": "updated_date", "order": "desc"},
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert all("update_time" in item for item in data["items"])

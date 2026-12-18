@@ -15,6 +15,9 @@ from chatgpt_archive.search import (
     InvalidQueryError,
     SearchResults,
     execute_search,
+    get_calendar_period_summary,
+    get_conversations_for_date,
+    get_unknown_date_group,
     sanitize_query,
 )
 
@@ -297,3 +300,124 @@ class TestSearchPerformance:
         results = execute_search(search_db, "Python OR machine OR TypeScript", limit=1)
 
         assert len(results.results) <= 1
+
+
+class TestDateBrowseHelpers:
+    """Shared-library tests for browse-by-date query helpers."""
+
+    def test_calendar_summary_uses_viewer_timezone_for_bucketing(
+        self, search_db: sqlite3.Connection
+    ):
+        """A UTC timestamp near midnight should bucket by the viewer local day."""
+        cursor = search_db.execute(
+            "INSERT INTO conversations (openai_id, title, create_time, update_time) VALUES (?, ?, ?, ?)",
+            (
+                "conv-search-004",
+                "Timezone Boundary Conversation",
+                1704094200.0,
+                1704094200.0,
+            ),
+        )
+        conv_id = cursor.lastrowid
+        search_db.execute(
+            "INSERT INTO messages (conversation_id, openai_id, author_role, content, create_time) VALUES (?, ?, ?, ?, ?)",
+            (conv_id, "msg-conv-search-004", "user", "Midnight boundary", 1704094200.0),
+        )
+        search_db.commit()
+
+        summary = get_calendar_period_summary(
+            search_db,
+            period_unit="month",
+            period_start="2023-12-01",
+            timezone_name="America/Los_Angeles",
+        )
+
+        day_lookup = {day["date"]: day["conversation_count"] for day in summary["days"]}
+        assert day_lookup["2023-12-31"] >= 1
+
+    def test_search_updated_date_ordering(self, search_db: sqlite3.Connection):
+        """Updated-date ordering should respect update_time instead of create_time."""
+        search_db.execute(
+            "UPDATE conversations SET update_time = ? WHERE openai_id = ?",
+            (1700300000.0, "conv-search-001"),
+        )
+        search_db.commit()
+
+        results = execute_search(
+            search_db,
+            "Python OR machine OR TypeScript",
+            sort_by="updated_date",
+            order="desc",
+        )
+
+        assert results.results[0].openai_id == "conv-search-001"
+
+    def test_unknown_date_group_excludes_dated_conversations(
+        self, search_db: sqlite3.Connection
+    ):
+        """Conversations with missing create_time belong only to the unknown-date group."""
+        cursor = search_db.execute(
+            "INSERT INTO conversations (openai_id, title, create_time, update_time) VALUES (?, ?, ?, ?)",
+            ("conv-search-unknown", "Unknown Date Conversation", None, 1700400000.0),
+        )
+        conv_id = cursor.lastrowid
+        search_db.execute(
+            "INSERT INTO messages (conversation_id, openai_id, author_role, content, create_time) VALUES (?, ?, ?, ?, ?)",
+            (conv_id, "msg-conv-search-unknown", "user", "Unknown created date", 1700400000.0),
+        )
+        search_db.commit()
+
+        unknown_group = get_unknown_date_group(search_db, limit=20, offset=0)
+        summary = get_calendar_period_summary(
+            search_db,
+            period_unit="month",
+            period_start="2023-11-01",
+            timezone_name="UTC",
+        )
+
+        unknown_ids = [row["openai_id"] for row in unknown_group["items"]]
+        dated_counts = sum(day["conversation_count"] for day in summary["days"])
+
+        assert "conv-search-unknown" in unknown_ids
+        assert summary["unknown_date_count"] == 1
+        assert dated_counts == 3
+
+    def test_day_detail_pagination_is_deterministic(self, search_db: sqlite3.Connection):
+        """Paging through a selected day should yield a stable, non-overlapping order."""
+        extras = [
+            ("conv-search-004a", "Same Day A", 1700000300.0, 1700000310.0),
+            ("conv-search-004b", "Same Day B", 1700000200.0, 1700000210.0),
+        ]
+        for openai_id, title, create_time, update_time in extras:
+            cursor = search_db.execute(
+                "INSERT INTO conversations (openai_id, title, create_time, update_time) VALUES (?, ?, ?, ?)",
+                (openai_id, title, create_time, update_time),
+            )
+            conv_id = cursor.lastrowid
+            search_db.execute(
+                "INSERT INTO messages (conversation_id, openai_id, author_role, content, create_time) VALUES (?, ?, ?, ?, ?)",
+                (conv_id, f"msg-{openai_id}", "user", title, create_time),
+            )
+        search_db.commit()
+
+        page_one = get_conversations_for_date(
+            search_db,
+            selected_date="2023-11-14",
+            timezone_name="UTC",
+            limit=2,
+            offset=0,
+        )
+        page_two = get_conversations_for_date(
+            search_db,
+            selected_date="2023-11-14",
+            timezone_name="UTC",
+            limit=2,
+            offset=2,
+        )
+
+        page_one_ids = [row["openai_id"] for row in page_one["items"]]
+        page_two_ids = [row["openai_id"] for row in page_two["items"]]
+
+        assert page_one["total"] == 3
+        assert page_one_ids == ["conv-search-004a", "conv-search-004b"]
+        assert page_two_ids == ["conv-search-001"]

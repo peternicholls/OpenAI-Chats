@@ -72,6 +72,7 @@ END;
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_messages_parent ON messages(parent_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_create_time ON conversations(create_time);
+CREATE INDEX IF NOT EXISTS idx_conversations_update_time ON conversations(update_time);
 CREATE INDEX IF NOT EXISTS idx_conversations_title ON conversations(title);
 
 -- Tags system
@@ -496,6 +497,8 @@ def list_conversations(
     # Map sort_by to actual SQL columns
     sort_map = {
         "date": "c.create_time",
+        "initiated_date": "c.create_time",
+        "updated_date": "c.update_time",
         "title": "c.title",
         "messages": "message_count",
     }
@@ -779,6 +782,8 @@ def list_conversations_by_tag(
     """
     sort_map = {
         "date": "c.create_time",
+        "initiated_date": "c.create_time",
+        "updated_date": "c.update_time",
         "title": "c.title",
         "messages": "message_count",
     }

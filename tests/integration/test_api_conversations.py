@@ -2,6 +2,8 @@
 
 import pytest
 
+from chatgpt_archive import db
+
 
 class TestListConversationsEmpty:
     """API-CONV-001: test_list_conversations_empty."""
@@ -82,6 +84,30 @@ class TestListConversationsSortedTitle:
         assert titles == sorted(titles, key=lambda t: (t or "").lower())
 
 
+class TestListConversationsDateSortAliases:
+    """API-CONV-004A: explicit initiated/updated date sort aliases."""
+
+    @pytest.mark.asyncio
+    async def test_list_conversations_sorted_initiated_date(self, client):
+        """Explicit initiated-date sort behaves like the legacy date sort."""
+        response = await client.get("/api/conversations?sort_by=initiated_date&order=desc")
+
+        assert response.status_code == 200
+        data = response.json()
+        times = [item["create_time"] for item in data["items"]]
+        assert times == sorted(times, reverse=True)
+
+    @pytest.mark.asyncio
+    async def test_list_conversations_sorted_updated_date(self, client):
+        """Updated-date sort orders by update_time."""
+        response = await client.get("/api/conversations?sort_by=updated_date&order=asc")
+
+        assert response.status_code == 200
+        data = response.json()
+        times = [item["update_time"] for item in data["items"]]
+        assert times == sorted(times)
+
+
 class TestGetConversationExists:
     """API-CONV-005: test_get_conversation_exists."""
 
@@ -130,3 +156,57 @@ class TestDeleteConversationNotFound:
         response = await client.delete("/api/conversations/ghost-id")
 
         assert response.status_code == 404
+
+
+class TestDateBrowseEndpoints:
+    """API-CONV-009: calendar and day-detail date browse endpoints."""
+
+    @pytest.mark.asyncio
+    async def test_calendar_endpoint_returns_visible_period(self, client):
+        """Calendar endpoint returns the requested visible period metadata."""
+        response = await client.get(
+            "/api/conversations/calendar?period_unit=month&period_start=2023-11-01&timezone=UTC"
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["period_start"] == "2023-11-01"
+        assert data["period_end"] == "2023-11-30"
+        assert any(day["date"] == "2023-11-14" for day in data["days"])
+
+    @pytest.mark.asyncio
+    async def test_by_date_endpoint_returns_matching_conversation(self, client):
+        """Day-detail endpoint returns initiated-date matches for the requested local day."""
+        response = await client.get(
+            "/api/conversations/by-date?date=2023-11-16&timezone=UTC&limit=20&offset=0"
+        )
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["selected_date"] == "2023-11-16"
+        assert [item["id"] for item in data["items"]] == ["conv-002-test"]
+
+    @pytest.mark.asyncio
+    async def test_unknown_date_endpoint_returns_null_create_time_group(
+        self, client, env_with_test_db
+    ):
+        """Unknown-date endpoint returns conversations with missing initiated dates."""
+        conn = db.init_db(env_with_test_db)
+        cursor = conn.execute(
+            "INSERT INTO conversations (openai_id, title, create_time, update_time) VALUES (?, ?, ?, ?)",
+            ("conv-unknown-integration", "Unknown Integration Date", None, 1700401000.0),
+        )
+        conv_id = cursor.lastrowid
+        conn.execute(
+            "INSERT INTO messages (conversation_id, openai_id, parent_id, author_role, content, create_time) VALUES (?, ?, ?, ?, ?, ?)",
+            (conv_id, "msg-unknown-integration", None, "user", "Unknown integration date", 1700401000.0),
+        )
+        conn.commit()
+        conn.close()
+
+        response = await client.get("/api/conversations/by-date/unknown?limit=20&offset=0")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["label"] == "Unknown date"
+        assert [item["id"] for item in data["items"]] == ["conv-unknown-integration"]
