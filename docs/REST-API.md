@@ -275,6 +275,8 @@ Select `embedding_provider: "ollama"` and an installed `ollama_model` through `/
 
 The single local queue saves each batch before the next starts. Pause and stop take effect after the current batch. An interrupted run can be restarted from its durable checkpoint; a full rerun replaces vectors only as new batches commit. Changing the installed model revision requires a new job rather than mixing vectors.
 
+The job response includes `elapsed_seconds` (active time only), `messages_per_second` (mean rate for timed batches), and `eta_seconds` (remaining messages at that rate). Estimates are unavailable before the first timed batch. `timing_partial` identifies jobs that contain batches from before timing was recorded. The dashboard also has a color-coded batch key and details on hover.
+
 ### GET /api/embeddings/estimate
 
 Estimates embedding cost.

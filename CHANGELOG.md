@@ -7,10 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
 ### Breaking Changes
 - **Python 3.10+ required for CLI/library**: The minimum Python version for the ChatGPT Archive CLI and core library has been raised from 3.8 to 3.10. Users on Python 3.8 or 3.9 must upgrade before installing this version. The API backend and API Docker image continue to require Python 3.11+.
 
 ### Added
+- **Incremental archive refresh**: Import a new ChatGPT ZIP or extracted folder into an existing archive. The importer reports committed changes, skips duplicate messages, preserves local tags and favorites, and rolls back failed imports.
+- **Browse by date**: Find conversations on a calendar, see chats with unknown dates separately, and sort search results by initiated or updated date.
+- **Local Ollama embeddings**: Choose an installed local model in Embeddings settings for indexing and semantic search. Pause, stop, resume, or rerun indexing without mixing vectors from different model revisions.
+- **Embedding dashboard**: View coverage by year, a color-coded batch queue with hover details, average throughput, estimated time remaining, and elapsed active time.
 - **Web UI Test Suite**: Comprehensive testing infrastructure for the web UI feature
   - API integration tests (62 tests) covering all endpoints
   - Frontend unit tests (55 tests) with vitest and testing-library
@@ -18,8 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - MSW mocking for API requests
   - Test utilities and fixtures
 
-### Work in Progress
-- Documentation improvements and polish
+### Fixed
+- Keep embedding coverage visible while new batches refresh the chart.
+- Preserve saved queue progress when upgrading a database that did not previously track job timing.
+- Preserve documented query choices and validation on current FastAPI releases so the Docker API can start.
 
 ## [0.1.0] - 2026-02-12
 
@@ -180,7 +188,6 @@ We use [Semantic Versioning](https://semver.org/):
 See GitHub Issues for planned enhancements. This list excludes features that are already shipped in the current local web app and Docker stack.
 
 - [ ] Delete or edit conversations via the CLI
-- [ ] Incremental import for newly added archive data
 - [ ] Conversation statistics and charts
 - [ ] Multi-database workflows
 - [ ] Attachment file export improvements
@@ -206,7 +213,7 @@ chatgpt-archive search "python"
 
 ### Database Schema Changes
 
-None yet - this is the initial release.
+Version 0.2.0 automatically adds storage for local embeddings and upgrades existing local jobs to record timing. Embeddings and completed batches are retained; elapsed time is not retroactively estimated for batches saved before this release.
 
 Future schema changes will be documented here with migration SQL scripts.
 

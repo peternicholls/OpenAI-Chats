@@ -111,6 +111,9 @@ CREATE TABLE IF NOT EXISTS local_embedding_job (
     total INTEGER NOT NULL,
     completed INTEGER NOT NULL DEFAULT 0,
     batches INTEGER NOT NULL DEFAULT 0,
+    active_seconds REAL NOT NULL DEFAULT 0,
+    active_since REAL,
+    timed_messages INTEGER NOT NULL DEFAULT 0,
     error TEXT
 );
 """
@@ -145,6 +148,24 @@ _MIGRATIONS = [
         "ALTER TABLE conversations ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
     ),
 ]
+
+
+def _upgrade_local_job_timing(conn: sqlite3.Connection) -> None:
+    # Other branches can have used the same numeric migration IDs on this database.
+    timing = {
+        "active_seconds": "ALTER TABLE local_embedding_job ADD COLUMN active_seconds REAL NOT NULL DEFAULT 0",
+        "active_since": "ALTER TABLE local_embedding_job ADD COLUMN active_since REAL",
+        "timed_messages": "ALTER TABLE local_embedding_job ADD COLUMN timed_messages INTEGER NOT NULL DEFAULT 0",
+    }
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(local_embedding_job)")}
+    if not columns or timing.keys() <= columns:
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(local_embedding_job)")}
+        for column, ddl in timing.items():
+            if column not in columns:
+                conn.execute(ddl)
 
 
 def run_migrations(conn: sqlite3.Connection) -> None:
@@ -185,6 +206,8 @@ def run_migrations(conn: sqlite3.Connection) -> None:
                 (version,),
             )
             conn.commit()
+
+    _upgrade_local_job_timing(conn)
 
 
 def get_db_path() -> Path:

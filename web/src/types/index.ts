@@ -187,6 +187,10 @@ export interface LocalEmbeddingJob {
     completed: number;
     batches: number;
     queued_batches: number;
+    elapsed_seconds?: number | null;
+    messages_per_second?: number | null;
+    eta_seconds?: number | null;
+    timing_partial?: boolean;
     rebuild: boolean;
     error: string | null;
 }

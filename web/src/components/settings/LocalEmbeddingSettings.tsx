@@ -12,14 +12,32 @@ const jobKey = ["local-embeddings", "job"] as const;
 const coverageKey = ["local-embeddings", "coverage"] as const;
 const modelsKey = ["local-embeddings", "models"] as const;
 const number = new Intl.NumberFormat();
+const rateNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 3 });
 
 const labels: Record<LocalEmbeddingJob["status"], string> = {
     running: "Running", pausing: "Pausing after batch", paused: "Paused",
     stopping: "Stopping after batch", stopped: "Stopped", complete: "Complete", error: "Needs attention",
 };
 
+const batchStates = {
+    done: { label: "Batch done", color: "bg-emerald-600 dark:bg-emerald-400" },
+    running: { label: "Running now", color: "bg-blue-600 dark:bg-blue-400" },
+    waiting: { label: "Waiting", color: "bg-muted-foreground/30" },
+    failed: { label: "Has failed messages", color: "border-2 border-red-600 dark:border-red-400" },
+};
+
 function isWorking(job: LocalEmbeddingJob | null | undefined) {
     return job?.status === "running" || job?.status === "pausing" || job?.status === "stopping";
+}
+
+function duration(seconds: number | null | undefined, round: (seconds: number) => number) {
+    if (seconds == null) return "—";
+    const whole = round(seconds);
+    const hours = Math.floor(whole / 3600);
+    const minutes = Math.floor(whole / 60) % 60;
+    const remainder = whole % 60;
+    if (hours) return `${hours}h ${minutes}m`;
+    return minutes ? `${minutes}m ${remainder}s` : `${remainder}s`;
 }
 
 function CoverageChart({ coverage }: { coverage: LocalEmbeddingCoverage }) {
@@ -61,21 +79,44 @@ function BatchQueue({ job }: { job: LocalEmbeddingJob }) {
     const total = job.batches + job.queued_batches;
     if (!total) return null;
     const blocks = Math.min(72, total);
-    const done = job.queued_batches ? Math.min(blocks - 1, Math.floor(job.batches / total * blocks)) : blocks;
     return (
         <div className="space-y-2">
             <p className="text-xs text-muted-foreground">
                 {number.format(job.batches)} {job.batches === 1 ? "batch" : "batches"} saved · {number.format(job.queued_batches)} remaining
                 {total > blocks ? " · grouped to fit" : ""}
             </p>
-            <div aria-hidden="true" className="flex flex-wrap gap-[3px] rounded-sm bg-muted/40 p-2">
-                {Array.from({ length: blocks }, (_, index) => (
-                    <span key={index} className={`size-2.5 rounded-[2px] ${index < done
-                        ? "bg-emerald-600 dark:bg-emerald-400"
-                        : index === done && isWorking(job) ? "bg-amber-500"
-                        : "bg-muted-foreground/25"}`} />
+            <ul aria-label="Batch status key" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                {Object.entries(batchStates).map(([state, { label, color }]) => (
+                    <li key={state} className="flex items-center gap-1.5">
+                        <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${color}`} />
+                        {label}
+                    </li>
                 ))}
-            </div>
+            </ul>
+            <p className="text-xs text-muted-foreground">Hover a square for its chunk details.</p>
+            <ol aria-label="Embedding batch queue" className="flex flex-wrap gap-[3px] rounded-sm bg-muted/40 p-2">
+                {Array.from({ length: blocks }, (_, index) => {
+                    const first = Math.floor(index * total / blocks) + 1;
+                    const last = Math.floor((index + 1) * total / blocks);
+                    const next = job.batches + 1;
+                    const isNext = first <= next && next <= last;
+                    const state = last <= job.batches ? "done"
+                        : isNext && job.status === "error" ? "failed"
+                        : isNext && isWorking(job) ? "running" : "waiting";
+                    const label = first === last ? `Batch ${first}` : `Batches ${first}–${last}`;
+                    const done = Math.max(0, Math.min(last, job.batches) - first + 1);
+                    const details = `${label} · ${batchStates[state].label}`
+                        + (first !== last ? ` · ${done} of ${last - first + 1} saved` : "")
+                        + (first !== last && (state === "running" || state === "failed") ? ` · Batch ${next}` : "")
+                        + (state === "failed" && job.error ? ` · ${job.error}` : "");
+                    return (
+                        <li key={first} title={details}
+                            className={`size-2.5 rounded-[2px] ${batchStates[state].color} ${state === "running" ? "motion-safe:animate-pulse" : ""}`}>
+                            <span className="sr-only">{details}</span>
+                        </li>
+                    );
+                })}
+            </ol>
         </div>
     );
 }
@@ -101,9 +142,20 @@ export function LocalEmbeddingSettings({ model }: { model: string }) {
     }, [client, working]);
     const canStart = available && queue.isSuccess && !working && job?.status !== "paused";
     const coverage = useQuery({
-        queryKey: [...coverageKey, model, job?.run_id, job?.completed],
+        queryKey: [...coverageKey, model],
         queryFn: () => api.getLocalEmbeddingCoverage(), enabled: available, retry: false,
     });
+    const lastCoverageProgress = useRef({ run: job?.run_id, completed: job?.completed });
+    const run = job?.run_id;
+    const completed = job?.completed;
+    const jobModel = job?.model;
+    useEffect(() => {
+        const previous = lastCoverageProgress.current;
+        lastCoverageProgress.current = { run, completed };
+        if (jobModel === model && (run !== previous.run || completed !== previous.completed)) {
+            void client.invalidateQueries({ queryKey: [...coverageKey, model], exact: true });
+        }
+    }, [client, run, completed, jobModel, model]);
     const command = useMutation({
         mutationFn: (action: "start" | "pause" | "resume" | "stop") => {
             if (action === "start") return api.startLocalEmbeddingJob(rebuild);
@@ -163,6 +215,21 @@ export function LocalEmbeddingSettings({ model }: { model: string }) {
                         <p className="text-sm text-muted-foreground">{job.model} · {job.rebuild ? "Full rerun" : "New messages only"}</p>
                         <progress aria-label="Job progress" className="h-2 w-full accent-emerald-600" max={Math.max(1, job.total)} value={job.total ? job.completed : Number(job.status === "complete")} />
                         <p className="text-sm tabular-nums">{number.format(job.completed)} / {number.format(job.total)} messages saved</p>
+                        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y py-3 text-sm sm:grid-cols-3">
+                            <div>
+                                <dt className="text-xs text-muted-foreground">Avg. throughput</dt>
+                                <dd className="font-medium tabular-nums">{job.messages_per_second == null ? "—" : `${rateNumber.format(job.messages_per_second)} messages/s`}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-muted-foreground">Estimated time left</dt>
+                                <dd className="font-medium tabular-nums">{duration(job.eta_seconds, Math.ceil)}</dd>
+                            </div>
+                            <div>
+                                <dt className="text-xs text-muted-foreground">Active time elapsed</dt>
+                                <dd className="font-medium tabular-nums">{duration(job.elapsed_seconds, Math.floor)}</dd>
+                            </div>
+                        </dl>
+                        {job.timing_partial && <p className="text-xs text-muted-foreground">Earlier batches did not record timing.</p>}
                         <BatchQueue job={job} />
                         {job.error && <p role="alert" className="text-sm text-destructive">{job.error}</p>}
                     </div>

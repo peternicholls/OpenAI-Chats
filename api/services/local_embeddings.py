@@ -6,6 +6,7 @@ import os
 import sqlite3
 from contextlib import closing
 from dataclasses import dataclass
+from time import time
 from uuid import uuid4
 
 import httpx
@@ -119,14 +120,26 @@ def _job(conn: sqlite3.Connection) -> sqlite3.Row | None:
 
 
 def _public(row: sqlite3.Row) -> dict:
+    active_seconds = row["active_seconds"]
+    timed_messages = row["timed_messages"]
+    active_since = row["active_since"]
+    completed = row["completed"]
+    remaining = max(0, row["total"] - completed)
+    rate = timed_messages / active_seconds if active_seconds > 0 and timed_messages else None
+    elapsed = active_seconds + (max(0, time() - active_since) if active_since is not None else 0)
+    has_timing = bool(elapsed or active_since is not None or not completed)
     return {
         "run_id": row["run_id"],
         "model": row["model"],
         "status": row["status"],
         "total": row["total"],
-        "completed": row["completed"],
+        "completed": completed,
         "batches": row["batches"],
-        "queued_batches": math.ceil(max(0, row["total"] - row["completed"]) / BATCH_SIZE),
+        "queued_batches": math.ceil(remaining / BATCH_SIZE),
+        "elapsed_seconds": elapsed if has_timing else None,
+        "messages_per_second": rate,
+        "eta_seconds": remaining / rate if rate else (0 if not remaining else None),
+        "timing_partial": timed_messages < completed,
         "rebuild": bool(row["rebuild"]),
         "error": row["error"],
     }
@@ -173,8 +186,8 @@ def start(model: LocalModel, rebuild: bool) -> dict:
         ).fetchone()
         conn.execute(
             """INSERT OR REPLACE INTO local_embedding_job
-                (id, run_id, model, model_key, status, rebuild, max_id, total)
-                VALUES (1, ?, ?, ?, ?, ?, ?, ?)""",
+                (id, run_id, model, model_key, status, rebuild, max_id, total, active_since)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 uuid4().hex,
                 model.name,
@@ -183,6 +196,7 @@ def start(model: LocalModel, rebuild: bool) -> dict:
                 rebuild,
                 upper,
                 total,
+                time() if total else None,
             ),
         )
         return _current(conn)
@@ -203,15 +217,35 @@ def control(action: str, run_id: str) -> dict:
             status = "running"
         else:
             raise JobConflictError(f"Cannot {action} a job that is {status}.")
-        conn.execute("UPDATE local_embedding_job SET status=?, error=NULL WHERE id=1", (status,))
+        conn.execute(
+            "UPDATE local_embedding_job SET status=?, error=NULL, active_since=? WHERE id=1",
+            (status, time() if action == "resume" else row["active_since"]),
+        )
         return _current(conn)
 
 
 def recover() -> None:
     with closing(get_connection()) as conn, conn:
         conn.execute("""UPDATE local_embedding_job
-            SET status=CASE WHEN status='pausing' THEN 'paused' ELSE 'stopped' END
+            SET status=CASE WHEN status='pausing' THEN 'paused' ELSE 'stopped' END,
+                active_since=NULL
             WHERE status IN ('running', 'pausing', 'stopping')""")
+
+
+def _finish(
+    conn: sqlite3.Connection, run_id: str, status: str | None = None, error: str | None = None
+) -> None:
+    now = time()
+    conn.execute(
+        """UPDATE local_embedding_job
+           SET active_seconds=active_seconds+MAX(0, ?-COALESCE(active_since, ?)),
+               active_since=NULL,
+               status=COALESCE(?, CASE status WHEN 'pausing' THEN 'paused' ELSE 'stopped' END),
+               total=CASE WHEN ?='complete' THEN completed ELSE total END,
+               error=?
+           WHERE run_id=?""",
+        (now, now, status, status, error, run_id),
+    )
 
 
 def run(run_id: str) -> None:
@@ -223,12 +257,7 @@ def run(run_id: str) -> None:
                     return
                 if job["status"] != "running":
                     with conn:
-                        conn.execute(
-                            """UPDATE local_embedding_job
-                            SET status=CASE status WHEN 'pausing' THEN 'paused' ELSE 'stopped' END
-                            WHERE run_id=? AND status IN ('pausing', 'stopping')""",
-                            (run_id,),
-                        )
+                        _finish(conn, run_id)
                     return
                 batch = conn.execute(
                     """SELECT m.id, m.content FROM messages m
@@ -240,11 +269,7 @@ def run(run_id: str) -> None:
                 ).fetchall()
                 if not batch:
                     with conn:
-                        conn.execute(
-                            "UPDATE local_embedding_job SET status='complete', total=completed "
-                            "WHERE run_id=?",
-                            (run_id,),
-                        )
+                        _finish(conn, run_id, "complete")
                     return
                 model = resolve_model(job["model"])
                 if model.key != job["model_key"]:
@@ -264,16 +289,16 @@ def run(run_id: str) -> None:
                             for row, vector in zip(batch, vectors, strict=True)
                         ],
                     ).rowcount
+                    now = time()
                     conn.execute(
                         """UPDATE local_embedding_job
-                           SET last_id=?, completed=completed+?, batches=batches+1
+                           SET last_id=?, completed=completed+?, batches=batches+1,
+                               active_seconds=active_seconds+MAX(0, ?-COALESCE(active_since, ?)),
+                               active_since=?, timed_messages=timed_messages+?
                            WHERE run_id=?""",
-                        (batch[-1]["id"], saved, run_id),
+                        (batch[-1]["id"], saved, now, now, now, saved, run_id),
                     )
     except (LocalEmbeddingError, sqlite3.Error) as exc:
         logger.warning("Local embedding job %s stopped: %s", run_id, exc)
         with closing(get_connection()) as conn, conn:
-            conn.execute(
-                "UPDATE local_embedding_job SET status='error', error=? WHERE run_id=?",
-                (str(exc), run_id),
-            )
+            _finish(conn, run_id, "error", str(exc))

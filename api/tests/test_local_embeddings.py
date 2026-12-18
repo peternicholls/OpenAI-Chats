@@ -1,13 +1,27 @@
 """Local embedding queue and search on synthetic archive fixtures."""
 
 from contextlib import closing
+import sqlite3
 
 import pytest
 
 from api.services import local_embeddings as local
-from chatgpt_archive.db import get_connection
+from chatgpt_archive.db import get_connection, run_migrations
 
 MODEL = local.LocalModel("nomic-embed-text:latest", "revision-one")
+
+
+def test_timing_upgrade_checks_columns_even_if_old_version_ids_exist():
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.executescript("""CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY);
+            INSERT INTO schema_migrations VALUES (1), (2), (3), (4);
+            CREATE TABLE local_embedding_job (completed INTEGER, timed_messages INTEGER DEFAULT 0);
+            INSERT INTO local_embedding_job (completed) VALUES (32);""")
+        run_migrations(conn)
+        run_migrations(conn)
+        assert conn.execute(
+            "SELECT completed, active_seconds, active_since, timed_messages FROM local_embedding_job"
+        ).fetchone() == (32, 0, None, 0)
 
 
 def test_model_catalog_excludes_cloud_and_non_embedding_models(monkeypatch):
@@ -35,13 +49,17 @@ def test_model_catalog_excludes_cloud_and_non_embedding_models(monkeypatch):
 def test_queue_preserves_completed_batches_across_pause_stop_and_restart(
     env_with_test_db, monkeypatch
 ):
+    clock = [100.0]
+    monkeypatch.setattr(local, "time", lambda: clock[0])
     monkeypatch.setattr(local, "BATCH_SIZE", 1)
     monkeypatch.setattr(local, "resolve_model", lambda _: MODEL)
     job = local.start(MODEL, rebuild=False)
     run_id = job["run_id"]
     assert job["total"] > 2
+    assert job["elapsed_seconds"] == 0 and job["eta_seconds"] is None
 
     def pause(*_):
+        clock[0] += 2
         local.control("pause", run_id)
         return [[1.0, 0.0]]
 
@@ -49,6 +67,11 @@ def test_queue_preserves_completed_batches_across_pause_stop_and_restart(
     local.run(run_id)
     paused = local.get_job()
     assert (paused["status"], paused["completed"], paused["batches"]) == ("paused", 1, 1)
+    assert paused["elapsed_seconds"] == 2
+    assert paused["messages_per_second"] == 0.5
+    assert paused["eta_seconds"] == 2 * (job["total"] - 1)
+    clock[0] += 100
+    assert local.get_job()["elapsed_seconds"] == 2
     with pytest.raises(local.JobConflictError):
         local.start(MODEL, rebuild=True)
     assert local.control("stop", run_id)["status"] == "stopped"
@@ -56,8 +79,14 @@ def test_queue_preserves_completed_batches_across_pause_stop_and_restart(
     local.control("resume", run_id)
     local.recover()
     assert (local.get_job()["status"], local.get_job()["completed"]) == ("stopped", 1)
+    clock[0] += 50
     local.control("resume", run_id)
-    monkeypatch.setattr(local, "embed", lambda _, texts: [[0.0, 1.0] for _ in texts])
+
+    def embed_remaining(_, texts):
+        clock[0] += 4
+        return [[0.0, 1.0] for _ in texts]
+
+    monkeypatch.setattr(local, "embed", embed_remaining)
     local.run(run_id)
     complete = local.get_job()
     assert (complete["status"], complete["completed"], complete["queued_batches"]) == (
@@ -65,6 +94,8 @@ def test_queue_preserves_completed_batches_across_pause_stop_and_restart(
         job["total"],
         0,
     )
+    assert complete["elapsed_seconds"] == 2 + 4 * (job["total"] - 1)
+    assert complete["eta_seconds"] == 0
     assert sum(row["indexed"] for row in local.coverage(MODEL)) == job["total"]
     with closing(get_connection()) as conn:
         assert conn.execute("SELECT COUNT(*) FROM local_embeddings").fetchone()[0] == job["total"]
