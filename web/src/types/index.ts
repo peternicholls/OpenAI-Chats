@@ -174,7 +174,26 @@ export interface UserSettings {
     theme: "light" | "dark" | "system";
     sidebar_open: boolean;
     embedding_model: string;
+    embedding_provider?: "openai" | "ollama";
+    ollama_model?: string;
     items_per_page: number;
+}
+
+export interface LocalEmbeddingJob {
+    run_id: string;
+    model: string;
+    status: "running" | "pausing" | "paused" | "stopping" | "stopped" | "complete" | "error";
+    total: number;
+    completed: number;
+    batches: number;
+    queued_batches: number;
+    rebuild: boolean;
+    error: string | null;
+}
+
+export interface LocalEmbeddingCoverage {
+    model: string;
+    years: { year: string | null; total: number; indexed: number }[];
 }
 
 export interface EmbeddingEstimate {

@@ -808,6 +808,8 @@ def _fallback_semantic_search(
     from_date: str | None,
     to_date: str | None,
     limit: int,
+    *,
+    local_model_key: str | None = None,
 ) -> SearchResults:
     """Fallback semantic search using brute-force cosine similarity.
 
@@ -828,6 +830,12 @@ def _fallback_semantic_search(
         date_clauses.append("c.create_time <= ?")
         date_params.append(to_ts)
 
+    embedding_table = "message_embeddings"
+    if local_model_key is not None:
+        embedding_table = "local_embeddings"
+        date_clauses.append("e.model_key = ?")
+        date_params.append(local_model_key)
+
     date_filter = ""
     if date_clauses:
         date_filter = "AND " + " AND ".join(date_clauses)
@@ -841,7 +849,7 @@ def _fallback_semantic_search(
             c.title,
             c.create_time,
             m.content
-        FROM message_embeddings e
+        FROM {embedding_table} e
         JOIN messages m ON e.message_id = m.id
         JOIN conversations c ON m.conversation_id = c.id
         WHERE 1=1
@@ -856,6 +864,8 @@ def _fallback_semantic_search(
 
     for row in cursor:
         embedding = deserialize_embedding(row[1])
+        if len(embedding) != len(query_embedding):
+            continue
 
         # Cosine similarity
         dot_product = sum(a * b for a, b in zip(query_embedding, embedding))
@@ -901,12 +911,24 @@ def _fallback_semantic_search(
     )
 
 
+def rank_local_embeddings(
+    conn: sqlite3.Connection, model_key: str, query_embedding: list[float], query: str,
+    from_date: str | None = None, to_date: str | None = None, limit: int = 20,
+) -> SearchResults:
+    """Rank only vectors from the selected local model revision."""
+    return _fallback_semantic_search(
+        conn, query_embedding, query, from_date, to_date, limit, local_model_key=model_key
+    )
+
+
 def execute_hybrid_search(
     conn: sqlite3.Connection,
     query: str,
     from_date: str | None = None,
     to_date: str | None = None,
     limit: int = 20,
+    *,
+    semantic_results: SearchResults | None = None,
 ) -> SearchResults:
     """Execute hybrid search combining FTS5 keyword and vector semantic search.
 
@@ -930,12 +952,13 @@ def execute_hybrid_search(
         keyword_results = SearchResults(query=query, total_results=0, results=[])
 
     # Run semantic search
-    try:
-        semantic_results = execute_semantic_search(
-            conn, query, from_date, to_date, limit
-        )
-    except (InvalidQueryError, Exception):
-        semantic_results = SearchResults(query=query, total_results=0, results=[])
+    if semantic_results is None:
+        try:
+            semantic_results = execute_semantic_search(
+                conn, query, from_date, to_date, limit
+            )
+        except Exception:
+            semantic_results = SearchResults(query=query, total_results=0, results=[])
 
     # Merge using reciprocal rank fusion (RRF)
     # RRF score = sum(1 / (k + rank)) for each ranking list where result appears

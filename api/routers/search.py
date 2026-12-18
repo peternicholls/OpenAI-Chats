@@ -13,14 +13,14 @@ from api.middleware.validation import (
 )
 from api.models.requests import SearchRequest
 from api.models.responses import PaginatedResponse, SearchResult
-from api.services import archive_service
+from api.services import archive_service, local_embeddings
 from chatgpt_archive.search import InvalidQueryError
 
 router = APIRouter(tags=["Search"])
 logger = logging.getLogger(__name__)
 
 @router.post("/api/search", response_model=PaginatedResponse)
-async def search_conversations(request: SearchRequest) -> PaginatedResponse:
+def search_conversations(request: SearchRequest) -> PaginatedResponse:
     """Search conversations with keyword, semantic, or hybrid search."""
     # Validate query parameter for injection attacks
     try:
@@ -55,6 +55,8 @@ async def search_conversations(request: SearchRequest) -> PaginatedResponse:
         )
     except InvalidQueryError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except local_embeddings.LocalEmbeddingError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         logger.exception("Search request failed")
         raise HTTPException(status_code=500, detail="Internal server error") from e

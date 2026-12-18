@@ -24,6 +24,8 @@ DEFAULT_SETTINGS = {
     "sidebar_open": True,
     "openai_api_key": "",
     "embedding_model": "text-embedding-3-small",
+    "embedding_provider": "openai",
+    "ollama_model": "nomic-embed-text:latest",
     "items_per_page": 50,
 }
 

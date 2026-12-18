@@ -37,9 +37,9 @@ ALLOWED_SORT_FIELDS = CONVERSATION_SORT_FIELDS
 @router.get("/api/conversations", response_model=PaginatedResponse)
 async def list_conversations(
     sort_by: str = Query(
-        "date", enum=["date", "initiated_date", "updated_date", "title", "messages"]
+        "date", json_schema_extra={"enum": ALLOWED_SORT_FIELDS}
     ),
-    order: str = Query("desc", enum=["asc", "desc"]),
+    order: str = Query("desc", json_schema_extra={"enum": ["asc", "desc"]}),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     tag: str | None = Query(None, description="Filter by tag name"),
@@ -72,7 +72,7 @@ async def list_conversations(
 
 @router.get("/api/conversations/calendar", response_model=CalendarPeriodResponse)
 async def get_conversation_calendar(
-    period_unit: str = Query(..., enum=["month", "week"]),
+    period_unit: str = Query(..., json_schema_extra={"enum": ["month", "week"]}),
     period_start: str = Query(...),
     timezone: str = Query(...),
     range_start: str | None = Query(None),

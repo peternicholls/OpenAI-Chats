@@ -15,6 +15,8 @@ import type {
     SortOrder,
     Tag,
     ImportProgress,
+    LocalEmbeddingCoverage,
+    LocalEmbeddingJob,
     ExportFormat,
     SearchType,
     UnknownDateBrowseFilters,
@@ -318,6 +320,30 @@ class APIClient {
 
     async getEmbeddingStats(): Promise<{ total: number; withEmbeddings: number }> {
         return this.request("/api/embeddings/stats");
+    }
+
+    getLocalEmbeddingModels(): Promise<{ models: string[] }> {
+        return this.request("/api/embeddings/local/models");
+    }
+
+    getLocalEmbeddingCoverage(): Promise<LocalEmbeddingCoverage> {
+        return this.request("/api/embeddings/local/coverage");
+    }
+
+    getLocalEmbeddingJob(): Promise<{ job: LocalEmbeddingJob | null }> {
+        return this.request("/api/embeddings/local/job");
+    }
+
+    startLocalEmbeddingJob(rebuild: boolean): Promise<{ job: LocalEmbeddingJob }> {
+        return this.request("/api/embeddings/local/job", {
+            method: "POST", body: JSON.stringify({ rebuild }),
+        });
+    }
+
+    controlLocalEmbeddingJob(run_id: string, action: "pause" | "resume" | "stop"): Promise<{ job: LocalEmbeddingJob }> {
+        return this.request("/api/embeddings/local/job/control", {
+            method: "POST", body: JSON.stringify({ run_id, action }),
+        });
     }
 
     async cancelEmbeddingGeneration(): Promise<{ cancelled: boolean; message: string }> {

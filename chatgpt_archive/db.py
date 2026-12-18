@@ -90,6 +90,29 @@ CREATE TABLE IF NOT EXISTS conversation_tags (
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversation_tags_tag ON conversation_tags(tag_id);
+
+CREATE TABLE IF NOT EXISTS local_embeddings (
+    model_key TEXT NOT NULL,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    embedding BLOB NOT NULL,
+    PRIMARY KEY (model_key, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_local_embeddings_message ON local_embeddings(message_id);
+
+CREATE TABLE IF NOT EXISTS local_embedding_job (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    run_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    model_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    rebuild INTEGER NOT NULL,
+    last_id INTEGER NOT NULL DEFAULT 0,
+    max_id INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    completed INTEGER NOT NULL DEFAULT 0,
+    batches INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+);
 """
 
 # Embeddings schema (separate so it can be applied when semantic feature is enabled)

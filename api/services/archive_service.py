@@ -13,6 +13,7 @@ from typing import Any
 
 from chatgpt_archive import db, importer
 from chatgpt_archive import search as search_module
+from api.services import local_embeddings, settings_service
 
 logger = logging.getLogger(__name__)
 
@@ -374,7 +375,24 @@ def search_conversations(
     try:
         fetch_limit = limit + offset
 
-        if search_type == "semantic":
+        if search_type in ("semantic", "hybrid") and settings_service.get_setting("embedding_provider") == "ollama":
+            model = local_embeddings.resolve_model(settings_service.get_setting("ollama_model"))
+            indexed = conn.execute(
+                "SELECT 1 FROM local_embeddings WHERE model_key=? LIMIT 1", (model.key,)
+            ).fetchone()
+            if not indexed:
+                raise local_embeddings.LocalEmbeddingError(
+                    "This Ollama model has no indexed messages. Start an indexing job in Embeddings settings."
+                )
+            vector = local_embeddings.embed(model, [query])[0]
+            results = search_module.rank_local_embeddings(
+                conn, model.key, vector, query, from_date, to_date, fetch_limit
+            )
+            if search_type == "hybrid":
+                results = search_module.execute_hybrid_search(
+                    conn, query, from_date, to_date, fetch_limit, semantic_results=results
+                )
+        elif search_type == "semantic":
             results = search_module.execute_semantic_search(
                 conn, query, from_date=from_date, to_date=to_date, limit=fetch_limit
             )
