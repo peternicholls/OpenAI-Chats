@@ -20,11 +20,12 @@ from api.models.requests import (
 from api.models.responses import (
     CalendarPeriodResponse,
     ConversationDetail,
+    ConversationSource,
+    ConversationSourceNode,
     ConversationSummary,
     DateBrowseResponse,
-    Message,
-    UnknownDateGroupResponse,
     PaginatedResponse,
+    UnknownDateGroupResponse,
 )
 from api.services import archive_service
 
@@ -172,17 +173,29 @@ async def get_conversation(conversation_id: str) -> ConversationDetail:
         raise HTTPException(
             status_code=404, detail=f"Conversation {conversation_id} not found"
         )
-    return ConversationDetail(
-        id=conv["id"],
-        title=conv["title"],
-        create_time=conv["create_time"],
-        update_time=conv["update_time"],
-        model=conv["model"],
-        message_count=conv["message_count"],
-        messages=[Message(**m) for m in conv["messages"]],
-        tags=conv["tags"],
-        is_favorite=conv.get("is_favorite", False),
-    )
+    return ConversationDetail(**conv)
+
+
+@router.get("/api/conversations/{conversation_id}/source", response_model=ConversationSource)
+async def get_conversation_source(conversation_id: str, revision: str | None = None) -> ConversationSource:
+    """Read a retained revision's graph and selected path."""
+    result = archive_service.get_conversation_source(conversation_id, revision)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Conversation source revision unavailable")
+    return ConversationSource(**result)
+
+
+@router.get(
+    "/api/conversations/{conversation_id}/source/nodes/{node_id}", response_model=ConversationSourceNode
+)
+async def get_conversation_source_node(
+    conversation_id: str, node_id: str, revision: str
+) -> ConversationSourceNode:
+    """Read a node body from the explicitly requested revision."""
+    result = archive_service.get_conversation_source_node(conversation_id, revision, node_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Conversation source node unavailable")
+    return ConversationSourceNode(**result)
 
 
 @router.delete("/api/conversations/{conversation_id}", status_code=204)

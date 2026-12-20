@@ -1,7 +1,23 @@
 """Data models for ChatGPT archive entities."""
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from typing import Any, List
+
+
+@dataclass(frozen=True)
+class SourceRevision:
+    conversation_id: str
+    digest: str
+    record_json: str
+    canonical_version: int = 1
+
+    @classmethod
+    def from_record(cls, conversation_id: str, record: dict[str, Any]) -> "SourceRevision":
+        canonical = json.dumps(record, sort_keys=True, separators=(",", ":"))
+        digest = hashlib.sha256(canonical.encode("ascii")).hexdigest()
+        return cls(conversation_id, digest, json.dumps(record, separators=(",", ":")))
 
 
 def truncate_title(text: str, max_length: int = 50) -> str:
@@ -60,6 +76,8 @@ class Message:
     metadata: dict[str, Any] = field(default_factory=dict)
     id: int | None = None
     attachments: List[Attachment] = field(default_factory=list)
+
+    source_payload: dict[str, Any] | None = None
 
     def __post_init__(self):
         """Validate author_role is one of the allowed values."""

@@ -4,6 +4,7 @@ This adapter provides the API layer with access to all chatgpt_archive
 functionality without duplicating business logic (per FR-012).
 """
 
+import json
 import logging
 import os
 import sqlite3
@@ -11,9 +12,14 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from api.models.interactive import ChecklistSegment
+from api.models.responses import ThinkingSegment
+from api.services import formatting_service, local_embeddings, media_service, settings_service
 from chatgpt_archive import db, importer
 from chatgpt_archive import search as search_module
-from api.services import local_embeddings, settings_service
+from chatgpt_archive.conversation_path import project_path, read_revision
+from chatgpt_archive.media import get_source_assets
+from chatgpt_archive.models import Message as ArchiveMessage
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +247,20 @@ def _normalize_conversation_summary(
     }
 
 
+def _attachment_conversations(conn: sqlite3.Connection, rows: list[sqlite3.Row]) -> set[int]:
+    """Return internal IDs with attachments in this result page."""
+    ids = [row["id"] for row in rows]
+    if not ids:
+        return set()
+    placeholders = ",".join("?" * len(ids))
+    query = (
+        "SELECT DISTINCT m.conversation_id FROM attachments a "  # noqa: S608
+        "JOIN messages m ON m.id = a.message_id "
+        "WHERE m.conversation_id IN (" + placeholders + ")"
+    )
+    return {row[0] for row in conn.execute(query, ids)}
+
+
 def list_conversations(
     sort_by: str = "date",
     order: str = "desc",
@@ -287,6 +307,7 @@ def list_conversations(
         for r in tag_rows:
             tag_map[r[0]].append(r[1])
 
+        with_attachments = _attachment_conversations(conn, rows)
         conversations = []
         for row in rows:
             conversations.append(
@@ -297,6 +318,7 @@ def list_conversations(
                     "update_time": row["update_time"],
                     "message_count": row["message_count"],
                     "model": row["model_slug"],
+                    "has_attachments": row["id"] in with_attachments,
                     "tags": tag_map.get(row["id"], []),
                     "is_favorite": bool(row["is_favorite"]),
                 }
@@ -306,31 +328,282 @@ def list_conversations(
         conn.close()
 
 
-def get_conversation(conversation_id: str) -> dict | None:
-    """Get a single conversation with all messages by OpenAI ID."""
+def _is_processing_turn(msg: dict) -> bool:
+    """Check if a message row is an internal processing turn (thinking/search)."""
+    ct = msg["content_type"]
+    role = msg["author_role"]
+    content = msg["content"]
+
+    # Reasoning/recap nodes from thinking models
+    if ct in ("thoughts", "reasoning_recap"):
+        return True
+    # Tool dispatch code blocks (assistant code execution for search/browsing)
+    if role == "assistant" and ct == "code":
+        return True
+    # Tool response nodes with empty content
+    return role == "tool" and (not content or not content.strip())
+
+
+def _is_empty_bootstrap(msg: dict) -> bool:
+    """Check if a message is an empty assistant bootstrap placeholder."""
+    return (
+        msg["author_role"] == "assistant"
+        and msg["content_type"] == "text"
+        and (not msg["content"] or not msg["content"].strip())
+    )
+
+
+def _parse_message_metadata(raw_metadata: Any) -> dict[str, Any]:
+    """Decode a stored metadata blob into a dictionary."""
+    if isinstance(raw_metadata, dict):
+        return raw_metadata
+    if not isinstance(raw_metadata, str) or not raw_metadata.strip():
+        return {}
+
+    try:
+        parsed = json.loads(raw_metadata)
+    except json.JSONDecodeError:
+        logger.warning("Failed to parse message metadata blob")
+        return {}
+
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _reasoning_summaries(conn: sqlite3.Connection, conversation_id: int) -> dict[int, str]:
+    """Read exported summary labels only. Older databases may lack source payloads."""
+    if not any(row[1] == "source_payload" for row in conn.execute("PRAGMA table_info(messages)")):
+        return {}
+    rows = conn.execute(
+        """SELECT id, source_payload FROM messages
+           WHERE conversation_id = ? AND author_role = 'assistant' AND is_hidden = 0
+             AND content_type = 'thoughts' AND source_payload IS NOT NULL""",
+        (conversation_id,),
+    )
+    summaries = {}
+    for row in rows:
+        content = _parse_message_metadata(row["source_payload"]).get("content")
+        thoughts = content.get("thoughts") if isinstance(content, dict) else None
+        if not isinstance(thoughts, list):
+            continue
+        labels = [
+            item["summary"].strip() for item in thoughts
+            if isinstance(item, dict) and isinstance(item.get("summary"), str)
+            and item["summary"].strip()
+        ]
+        if labels:
+            summaries[row["id"]] = "\n".join(labels)
+    return summaries
+
+
+def _classify_activity_type(cluster: list[dict]) -> str:
+    """Derive activity_type from a cluster of processing turns."""
+    has_reasoning = any(
+        m["content_type"] in ("thoughts", "reasoning_recap") for m in cluster
+    )
+    has_search = any(
+        (m["author_role"] == "assistant" and m["content_type"] == "code")
+        or (m["author_role"] == "tool")
+        for m in cluster
+    )
+    if has_reasoning and has_search:
+        return "both"
+    if has_search:
+        return "search"
+    return "reasoning"
+
+
+def _source_message_row(message: ArchiveMessage) -> dict:
+    return {
+        "id": message.openai_id,
+        "openai_id": message.openai_id,
+        "parent_id": message.parent_id,
+        "author_role": message.author_role,
+        "content": message.content,
+        "content_type": message.content_type,
+        "create_time": message.create_time,
+        "metadata": message.metadata,
+        "source_payload": message.source_payload,
+    }
+
+
+def _format_transcript_message(
+    conn: sqlite3.Connection, msg: dict, conversation_id: str, include_attachments: bool,
+    *, revision: str | None = None
+) -> dict:
+    metadata = _parse_message_metadata(msg["metadata"])
+    raw = msg["content"]
+    source = (msg.get("source_payload") or {}).get("content") if revision else None
+    source_resolver = None
+    if include_attachments and revision is not None:
+        assets = get_source_assets(conn, conversation_id, revision, msg["openai_id"])
+
+        def source_resolver(kind: str, payload: dict[str, Any]):
+            return media_service.source_attachment(
+                kind, payload, assets, conversation_id, revision, msg["openai_id"]
+            )
+
+    if source is not None:
+        raw, parts, attachments, segments = formatting_service.build_source_content(
+            source, metadata, source_resolver
+        )
+        content = formatting_service.resolve_inline_citations(raw, metadata)
+    else:
+        parts, attachments = [], []
+        content = formatting_service.resolve_inline_citations(raw, metadata)
+        if include_attachments:
+            content, attachments = media_service.resolve_message_content(content, conversation_id)
+        segments = formatting_service.build_render_segments(content, attachments)
+    return {
+        "id": msg["openai_id"],
+        "role": msg["author_role"],
+        "content": content,
+        "source_content": raw if content != raw else None,
+        "create_time": msg["create_time"],
+        "attachments": attachments,
+        "segments": segments,
+        "parts": parts,
+        "citations": formatting_service.build_source_citations(metadata, source_resolver) if revision else [],
+    }
+
+
+def _node_summary(node_id: str, node: dict | None, selected: set[str]) -> dict:
+    node = node or {}
+    parent = node.get("parent")
+    return {"id": node_id, "parent_id": parent if isinstance(parent, str) else None, "on_selected_path": node_id in selected,
+            "has_message": node.get("message") is not None}
+
+
+def get_conversation_source(conversation_id: str, revision: str | None = None) -> dict | None:
+    """Show revision provenance and relationships without flattening branch messages."""
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            "SELECT source_revision FROM conversations WHERE openai_id = ?", (conversation_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        revision = revision if revision is not None else row["source_revision"]
+        if revision is None:
+            return None
+        record = read_revision(conn, conversation_id, revision)
+        if record is None:
+            return None
+        projection = project_path(record)
+        selected = set(projection.selected_node_ids)
+        revisions = [row[0] for row in conn.execute(
+            "SELECT digest FROM source_revisions WHERE conversation_id = ? ORDER BY digest", (conversation_id,)
+        )]
+        return {
+            "conversation_id": conversation_id,
+            "revision": revision,
+            "revisions": revisions,
+            "current_node": record.get("current_node"),
+            "selected_node_ids": projection.selected_node_ids,
+            "nodes": [_node_summary(key, node, selected) for key, node in record.get("mapping", {}).items()],
+            "diagnostics": projection.diagnostics,
+        }
+    finally:
+        conn.close()
+
+
+def get_conversation_source_node(conversation_id: str, revision: str, node_id: str) -> dict | None:
+    """Read a node across alternate paths without querying the legacy message row."""
+    conn = get_connection()
+    try:
+        if db.get_conversation_by_id(conn, conversation_id) is None:
+            return None
+        record = read_revision(conn, conversation_id, revision)
+        mapping = record.get("mapping", {}) if record else {}
+        if node_id not in mapping:
+            return None
+        projection = project_path(record)
+        messages = importer.extract_messages_from_mapping({node_id: mapping[node_id]}, None)
+        return {
+            "revision": revision,
+            "node": _node_summary(node_id, mapping[node_id], set(projection.selected_node_ids)),
+            "message": _format_transcript_message(
+                conn, _source_message_row(messages[0]), conversation_id, True, revision=revision
+            ) if messages else None,
+        }
+    finally:
+        conn.close()
+
+
+def _source_reasoning_summary(msg: dict) -> str | None:
+    content = (msg.get("source_payload") or {}).get("content", {})
+    thoughts = content.get("thoughts")
+    if not isinstance(thoughts, list):
+        return None
+    return "\n".join(
+        thought["summary"].strip() for thought in thoughts
+        if isinstance(thought, dict) and isinstance(thought.get("summary"), str) and thought["summary"].strip()
+    ) or None
+
+
+def get_conversation(
+    conversation_id: str, include_attachments: bool = False
+) -> dict | None:
+    """Show the saved source path, retaining the legacy view for older rows."""
     conn = get_connection()
     try:
         row = db.get_conversation_by_id(conn, conversation_id)
         if row is None:
             return None
-
-        messages_rows = db.get_conversation_messages(conn, row["id"])
-        tags = db.get_conversation_tags(conn, conversation_id)
-        is_fav = bool(
-            conn.execute(
-                "SELECT is_favorite FROM conversations WHERE id = ?", (row["id"],)
-            ).fetchone()["is_favorite"]
-        )
-
-        messages = [
-            {
-                "id": msg["openai_id"],
-                "role": msg["author_role"],
-                "content": msg["content"],
-                "create_time": msg["create_time"],
+        local = conn.execute(
+            "SELECT is_favorite, source_revision FROM conversations WHERE id = ?", (row["id"],)
+        ).fetchone()
+        revision = local["source_revision"]
+        record = read_revision(conn, conversation_id, revision) if revision else None
+        diagnostics = []
+        if record is not None:
+            projection = project_path(record)
+            diagnostics = projection.diagnostics
+            mapping = record.get("mapping", {})
+            selected = {node_id: mapping[node_id] for node_id in projection.selected_node_ids}
+            messages_rows = [
+                _source_message_row(msg) for msg in importer.extract_messages_from_mapping(selected, row["id"])
+                if not msg.is_hidden
+            ]
+            summaries = {
+                msg["id"]: summary
+                for msg in messages_rows if (summary := _source_reasoning_summary(msg))
             }
-            for msg in messages_rows
-        ]
+        else:
+            messages_rows = [dict(msg) for msg in db.get_conversation_messages(conn, row["id"])]
+            summaries = _reasoning_summaries(conn, row["id"])
+            if revision:
+                diagnostics = ["missing_revision"]
+        tags = db.get_conversation_tags(conn, conversation_id)
+
+        messages = []
+        pending_cluster: list[dict] = []
+        for msg in messages_rows:
+            if _is_empty_bootstrap(msg):
+                continue
+            if _is_processing_turn(msg):
+                pending_cluster.append(msg)
+                continue
+            item = _format_transcript_message(
+                conn, msg, conversation_id, include_attachments, revision=revision if record is not None else None
+            )
+            segments = item["segments"]
+            for segment in segments:
+                if isinstance(segment, ChecklistSegment):
+                    replies = [
+                        reply["content"] or "" for reply in messages_rows
+                        if reply["author_role"] == "user" and reply["parent_id"] == msg["openai_id"]
+                    ]
+                    segment.restore(_parse_message_metadata(msg["metadata"]), replies)
+
+            if pending_cluster:
+                if msg["author_role"] == "assistant":
+                    thinking = ThinkingSegment(
+                        kind="thinking", activity_type=_classify_activity_type(pending_cluster),
+                        text="\n".join(summaries[m["id"]] for m in pending_cluster if m["id"] in summaries) or None,
+                    )
+                    item["segments"] = [thinking, *segments]
+                pending_cluster = []
+            messages.append(item)
 
         return {
             "id": row["openai_id"],
@@ -338,10 +611,13 @@ def get_conversation(conversation_id: str) -> dict | None:
             "create_time": row["create_time"],
             "update_time": row["update_time"],
             "message_count": row["message_count"],
+            "visible_message_count": len(messages),
             "model": row["model_slug"],
             "messages": messages,
             "tags": tags,
-            "is_favorite": is_fav,
+            "is_favorite": bool(local["is_favorite"]),
+            "source_revision": revision if record is not None else None,
+            "projection_diagnostics": diagnostics,
         }
     finally:
         conn.close()
@@ -530,7 +806,7 @@ def claim_import() -> dict[str, Any] | None:
         return dict(_import_progress)
 
 
-def import_archive_from_zip(zip_path: str) -> None:
+def import_archive_from_zip(zip_path: str, resume: str | None = None) -> None:
     """Refresh the archive and clean up the API-owned upload file."""
     global _import_progress
     _import_progress = _import_state("processing", message="Validating export...")
@@ -542,17 +818,34 @@ def import_archive_from_zip(zip_path: str) -> None:
             message=f"Importing conversation {current}/{total}...",
         )
 
+    def member_progress(current: int, total: int) -> None:
+        global _import_progress
+        _import_progress = {
+            **_import_state("processing", current=current, total=total,
+                            message=f"Reading export member {current}/{total}..."),
+            "phase": "members",
+        }
+
     try:
-        result = importer.refresh_archive(Path(zip_path), get_db_path(), progress_callback)
+        result = importer.refresh_archive(
+            Path(zip_path), get_db_path(), progress_callback, member_progress=member_progress, resume=resume
+        )
         delta = result.delta
         count = (
             delta.conversations_added + delta.conversations_updated + delta.conversations_unchanged
         )
         message = "No changes to the archive." if delta.no_changes else "Archive refresh complete."
+        media = result.media or {}
+        if any(media.get(key, 0) for key in (
+            "missing", "ambiguous", "unsupported", "discovery_failed"
+        )):
+            message += " Image import incomplete; review media results or run recover-media."
         finished = _import_state(
             "complete", current=count, total=count, message=message,
         )
         finished["delta"] = delta.as_dict()
+        finished["media"] = media
+        finished["fidelity"] = result.fidelity
     except importer.ImportError as exc:
         logger.warning("Archive refresh failed: %s", exc)
         finished = _import_state("error", message=str(exc))
@@ -684,6 +977,7 @@ def list_favorites(
         """  # noqa: S608
         rows = conn.execute(query, (limit, offset)).fetchall()
 
+        with_attachments = _attachment_conversations(conn, rows)
         conversations = []
         for row in rows:
             openai_id = row["openai_id"]
@@ -697,6 +991,7 @@ def list_favorites(
                     "message_count": row["message_count"],
                     "model": row["model_slug"],
                     "tags": tags,
+                    "has_attachments": row["id"] in with_attachments,
                     "is_favorite": True,
                 }
             )
@@ -736,7 +1031,10 @@ def export_conversation(
         "model": conv_data["model"],
         "message_count": conv_data["message_count"],
     }
-    messages = conv_data["messages"]
+    messages = [
+        {**message, "content": message["source_content"] if message["source_content"] is not None else message["content"]}
+        for message in conv_data["messages"]
+    ]
     safe_title = (
         (conv_data["title"] or "untitled").replace("/", "_").replace(" ", "_")[:50]
     )

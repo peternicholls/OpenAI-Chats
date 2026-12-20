@@ -220,7 +220,7 @@ Request type: `multipart/form-data` with field `file`
 Constraints:
 
 - ZIP only
-- 500 MiB application upload limit; use the CLI for larger ZIPs or extracted folders.
+- ZIP uploads are streamed to temporary storage. The CLI also accepts extracted folders.
 - Only one web import may be pending or processing at a time (`409 Conflict` for another upload).
 
 Response status: `202 Accepted`

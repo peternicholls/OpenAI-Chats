@@ -38,7 +38,7 @@ The current focus of the project is not just search and export. It is building a
 
 - **Web-first archive workflow**: the main product surface is the local web app, backed by FastAPI and Next.js.
 - **Faithful archive handling**: parsing and rendering decisions are grounded in observed ChatGPT export data rather than simplified assumptions.
-- **Local ownership**: data stays in SQLite on your machine, with optional OpenAI-powered embeddings when you choose to enable semantic search.
+- **Local ownership**: data stays in SQLite on your machine. Semantic search supports local Ollama embeddings or optional OpenAI embeddings.
 - **Multiple access paths**: use the browser UI for day-to-day browsing, the REST API for integrations, and the CLI/library for batch operations.
 
 ## What You Get
@@ -73,7 +73,7 @@ The design is centered on a practical archive-reading experience rather than a g
 - Large archives are treated as a first-class case, with pagination and virtualized list rendering for broader browsing.
 - Conversation detail pages are designed for reading transcripts, exporting, favoriting, and cleanup actions.
 - Import, export, and embedding flows are integrated into the app instead of being treated as separate utilities.
-- Frontend formatting work is informed by direct inspection of real ChatGPT export structures, including hidden/internal nodes and branching behavior captured in [Ground-truth-from-ChatGPT-archive.md](/Users/peternicholls/Dev/OpenAI-Chats/Ground-truth-from-ChatGPT-archive.md).
+- Frontend formatting follows the [export rendering specification](./specs/003-export-format-rendering/spec.md), including how hidden nodes and branching are handled.
 
 ## Quick Start
 
@@ -86,6 +86,8 @@ git clone https://github.com/peternicholls/OpenAI-Chats.git
 cd OpenAI-Chats
 docker compose up -d
 ```
+
+For live reload from this checkout in Docker, use the [development Compose configuration](docs/DEPLOYMENT.md#local-development-with-docker).
 
 Then open `http://localhost`.
 
@@ -143,10 +145,21 @@ chatgpt-archive export <conversation-id> -f md -o conversation.md
 
 The default database path is `~/.chatgpt-archive/chats.db`. Override it with `CHATGPT_ARCHIVE_DB` or `--db`.
 
+Imports accept ZIP files or extracted folders containing either `conversations.json`
+or consecutive numbered files such as `conversations-000.json`, `conversations-001.json`,
+and so on. All parts are validated before changes are saved; re-importing skips
+existing messages and preserves local tags and favorites.
+Empty conversation placeholders (`{}`) are skipped with a warning; malformed
+nonempty records still fail the import without saving changes.
+
+Keep personal exports outside the repository or under the ignored `exports/`
+directory. Do not extract an archive directly into the repository root, where
+attachments may not match ignore rules.
+
 ## Search Modes
 
 - **Keyword search**: SQLite FTS-based text search
-- **Semantic search**: embedding-backed meaning search with OpenAI
+- **Semantic search**: embedding-backed meaning search with the provider selected under **Settings → Embeddings**
 - **Hybrid search**: combines keyword and semantic results
 
 Semantic search is optional and requires an OpenAI API key.
@@ -163,12 +176,11 @@ Semantic search is optional and requires an OpenAI API key.
 
 ## Repository Layout
 
-- [chatgpt_archive](/Users/peternicholls/Dev/OpenAI-Chats/chatgpt_archive): CLI, database, importer, search, exporters
-- [api](/Users/peternicholls/Dev/OpenAI-Chats/api): FastAPI backend for the local web app
-- [web](/Users/peternicholls/Dev/OpenAI-Chats/web): Next.js frontend
-- [docs](/Users/peternicholls/Dev/OpenAI-Chats/docs): API, deployment, troubleshooting, and usage docs
-- [tests](/Users/peternicholls/Dev/OpenAI-Chats/tests): CLI/library/integration tests
-- [Ground-truth-from-ChatGPT-archive.md](/Users/peternicholls/Dev/OpenAI-Chats/Ground-truth-from-ChatGPT-archive.md): archive data findings that inform import and rendering decisions
+- [chatgpt_archive](./chatgpt_archive): CLI, database, importer, search, exporters
+- [api](./api): FastAPI backend for the local web app
+- [web](./web): Next.js frontend
+- [docs](./docs): API, deployment, troubleshooting, and usage docs
+- [tests](./tests): CLI/library/integration tests
 
 ## Testing
 
