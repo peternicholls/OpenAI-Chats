@@ -1,0 +1,21 @@
+{
+  "messages": {
+    "test-dot": "A dot. alpha beta config.json env.OR.example",
+    "test-space": "config json",
+    "test-gap": "config example json",
+    "test-reverse": "json config"
+  },
+  "queries": {
+    "dot": ["test-dot"],
+    "dot.": ["test-dot"],
+    "dot .": ["test-dot"],
+    "alpha beta": ["test-dot"],
+    "alpha. beta.": ["test-dot"],
+    "config.json": ["test-dot", "test-space"],
+    "env.OR.example": ["test-dot"],
+    "\"alpha beta\"": ["test-dot"],
+    "(alpha OR config) NOT example": ["test-reverse", "test-space"],
+    "NEAR(config json, 0)": ["test-dot", "test-reverse", "test-space"],
+    "alp*": ["test-dot"]
+  }
+}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownUp, MessageSquare, Star } from "lucide-react";
+import { ArrowDownUp, Paperclip, Star } from "lucide-react";
 import { useInfiniteConversations } from "@/hooks/useConversations";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,10 +15,11 @@ const SIDEBAR_CONVERSATION_LIMIT = 100;
 
 function formatDate(timestamp: number | null): string {
     if (!timestamp) return "Unknown date";
-    return new Date(timestamp * 1000).toLocaleDateString(undefined, {
+    return new Date(timestamp * 1000).toLocaleString(undefined, {
         year: "numeric",
         month: "short",
         day: "numeric",
+        hour: "numeric", minute: "2-digit",
     });
 }
 
@@ -182,7 +183,7 @@ function SidebarConversationItem({
     onNavigate?: () => void;
 }) {
     const title = conversation.title?.trim() || "[Untitled]";
-    const dateLabel = formatDate(conversation.create_time);
+    const dateLabel = formatDate(conversation.update_time ?? conversation.create_time);
     const tooltipSummary = `${conversation.message_count} ${conversation.message_count === 1 ? "message" : "messages"}`;
 
     return (
@@ -193,8 +194,8 @@ function SidebarConversationItem({
                     onClick={() => onNavigate?.()}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(
-                        "group/item relative flex flex-col gap-0.5 rounded-md px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        compact ? "py-1" : "py-1.5",
+                        "group/item relative flex flex-col gap-2 rounded-lg px-3 pr-8 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        compact ? "py-1" : "py-3.5",
                         isActive
                             ? "bg-primary/10 text-primary"
                             : "text-foreground hover:bg-muted/60"
@@ -204,20 +205,12 @@ function SidebarConversationItem({
                         {conversation.is_favorite && (
                             <Star className="h-3 w-3 shrink-0 fill-yellow-500 text-yellow-500" aria-label="Favourite" />
                         )}
-                        <MessageSquare
-                            className="h-3 w-3 shrink-0 text-muted-foreground/60 group-hover/item:text-muted-foreground"
-                            aria-hidden="true"
-                        />
-                        <span className="flex-1 truncate text-[13px] font-medium leading-snug">
-                            {title}
-                        </span>
+                        <span className="flex-1 truncate text-sm font-medium">{title}</span>
                     </span>
-                    <span
-                        className="ml-4.5 truncate text-[10.5px] text-muted-foreground/80 opacity-0 transition-opacity group-hover/item:opacity-100 group-focus-visible/item:opacity-100"
-                        aria-hidden="true"
-                    >
-                        {dateLabel} · {conversation.message_count} msgs
-                    </span>
+                    <span className="truncate text-xs text-muted-foreground">{dateLabel}</span>
+                    {conversation.has_attachments && (
+                        <Paperclip aria-label="Has attachments" className="absolute right-3 top-1/2 size-4 -translate-y-1/2 -rotate-45 text-muted-foreground" />
+                    )}
                 </Link>
             </TooltipTrigger>
             <TooltipContent side="right" align="start" className="max-w-64">

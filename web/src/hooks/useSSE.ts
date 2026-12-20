@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { api } from "@/services/api";
-import type { ImportProgress } from "@/types";
+import type { ArchiveImportProgress, ImportProgress } from "@/types";
 
 export function useSSE(url?: string) {
     const [progress, setProgress] = useState<ImportProgress | null>(null);
@@ -72,26 +72,36 @@ export function useSSE(url?: string) {
     return { progress, error, connect, disconnect };
 }
 
-export function useImportProgress(polling: boolean = false) {
-    const [progress, setProgress] = useState<ImportProgress | null>(null);
+export function useImportProgress(upload: ArchiveImportProgress | null) {
+    const [sample, setSample] = useState<{
+        upload: ArchiveImportProgress;
+        progress: ArchiveImportProgress;
+    } | null>(null);
 
     useEffect(() => {
-        if (!polling) return;
+        if (!upload) return;
+        let active = true;
+        let timeout: ReturnType<typeof setTimeout> | undefined;
 
-        const interval = setInterval(async () => {
+        const poll = async () => {
             try {
-                const data = await api.getImportProgress();
-                setProgress(data);
-                if (data.status === "complete" || data.status === "error" || data.status === "idle") {
-                    clearInterval(interval);
-                }
+                const progress = await api.getImportProgress();
+                if (!active) return;
+                setSample({ upload, progress });
+                if (["complete", "error", "idle", "cancelled"].includes(progress.status)) return;
             } catch {
-                // Ignore polling errors
+                if (!active) return;
+                setSample({ upload, progress: { ...upload, message: "Cannot check import progress. Retrying..." } });
             }
-        }, 2000);
+            timeout = setTimeout(poll, 2000);
+        };
+        void poll();
 
-        return () => clearInterval(interval);
-    }, [polling]);
+        return () => {
+            active = false;
+            clearTimeout(timeout);
+        };
+    }, [upload]);
 
-    return progress;
+    return sample?.upload === upload ? sample.progress : upload;
 }

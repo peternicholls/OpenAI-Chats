@@ -154,6 +154,22 @@ class TestDatabaseSchema:
         assert count > 0
         conn.close()
 
+    def test_init_db_creates_update_time_index(self, tmp_path):
+        """Date-browse sorting should have explicit update_time index coverage."""
+        db_path = tmp_path / "test.db"
+        init_db(db_path)
+
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='conversations'"
+        )
+        indexes = {row[0] for row in cursor.fetchall()}
+
+        assert "idx_conversations_update_time" in indexes
+
+        conn.close()
+
 
 class TestDatabaseUtilities:
     """Tests for database utility functions."""

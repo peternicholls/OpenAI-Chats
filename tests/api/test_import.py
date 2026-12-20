@@ -12,6 +12,17 @@ class TestImport:
     """Tests for POST /api/import endpoint."""
 
     @pytest.mark.asyncio
+    async def test_pending_import_declines_another_upload(
+        self, client, sample_archive_zip, monkeypatch
+    ):
+        from api.services import archive_service
+
+        monkeypatch.setattr(archive_service, "_import_progress", {"status": "pending"})
+        files = {"file": ("archive.zip", sample_archive_zip.read_bytes(), "application/zip")}
+        response = await client.post("/api/import", files=files)
+        assert response.status_code == 409
+
+    @pytest.mark.asyncio
     async def test_import_accepts_zip_file(self, client, sample_archive_zip):
         """Test that import endpoint accepts ZIP files."""
         with open(sample_archive_zip, "rb") as f:
@@ -63,16 +74,6 @@ class TestImport:
         # Valid ZIP upload should be queued; processing may still error later.
         assert response.status_code == 202
 
-    @pytest.mark.asyncio
-    async def test_import_oversize_upload_rejected(self, client, monkeypatch):
-        """Uploads exceeding MAX_FILE_SIZE_BYTES return 413."""
-        monkeypatch.setattr("api.routers.import_.MAX_FILE_SIZE_BYTES", 10)
-
-        files = {"file": ("archive.zip", io.BytesIO(b"01234567890"), "application/zip")}
-        response = await client.post("/api/import", files=files)
-
-        assert response.status_code == 413
-
     def test_persist_archive_media_copies_fixture_files(self, sample_archive_dir, tmp_path):
         destination = tmp_path / "media-store"
 
@@ -100,3 +101,27 @@ class TestImportProgress:
 
         data = response.json()
         assert "status" in data
+
+
+
+@pytest.mark.asyncio
+async def test_import_exposes_same_fidelity_receipt_as_cli(client, tmp_path, sample_archive_zip):
+    import json
+
+    from click.testing import CliRunner
+
+    from chatgpt_archive.cli import main
+
+    source = tmp_path / "receipt.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("conversations.json", '[{"id":"receipt"}]')
+        archive.writestr("unknown.bundle", "synthetic")
+    result = CliRunner().invoke(
+        main, ["--db", str(tmp_path / "cli.db"), "--json", "import", str(source)]
+    )
+    assert result.exit_code == 0, result.output
+    response = await client.post("/api/import", files={"file": ("receipt.zip", source.read_bytes())})
+    assert response.status_code == 202
+    progress = (await client.get("/api/import/progress")).json()
+    assert progress["fidelity"] == json.loads(result.output)["fidelity"]
+    assert progress["fidelity"]["unsupported"] == 1

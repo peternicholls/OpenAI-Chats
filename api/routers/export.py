@@ -25,7 +25,7 @@ def _content_disposition(filename: str) -> str:
 @router.get("/api/conversations/{conversation_id}/export")
 async def export_conversation(
     conversation_id: str,
-    format: str = Query(..., enum=SUPPORTED_FORMATS),
+    format: str = Query(..., json_schema_extra={"enum": SUPPORTED_FORMATS}),
 ) -> Response:
     """Export a conversation in the specified format.
 
@@ -88,7 +88,7 @@ async def export_conversation(
 @router.get("/api/export/batch")
 async def export_batch(
     ids: str = Query(..., description="Comma-separated conversation IDs"),
-    format: str = Query(..., enum=SUPPORTED_FORMATS),
+    format: str = Query(..., json_schema_extra={"enum": SUPPORTED_FORMATS}),
 ) -> Response:
     """Export multiple conversations in a single file.
 

@@ -1,0 +1,269 @@
+openapi: 3.1.0
+info:
+  title: Export fidelity read views
+  version: 1.0.0
+  description: Implemented read contracts. Reconciliation writes use the reviewed CLI workflow.
+paths:
+  /api/conversations/{conversation_id}:
+    get:
+      operationId: getProjectedConversation
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+      responses:
+        '200':
+          description: Existing conversation response with additive typed messages and projection diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranscriptView'
+        '404':
+          description: Conversation unavailable
+  /api/conversations/{conversation_id}/source:
+    get:
+      operationId: getConversationSource
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: revision
+          in: query
+          description: Defaults to the selected source revision
+          schema: {type: string}
+      responses:
+        '200':
+          description: Revision graph and diagnostics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceView'
+        '404':
+          description: Conversation or revision unavailable
+  /api/conversations/{conversation_id}/source/nodes/{node_id}:
+    get:
+      operationId: getSourceNode
+      parameters:
+        - $ref: '#/components/parameters/ConversationId'
+        - name: node_id
+          in: path
+          required: true
+          schema: {type: string}
+        - name: revision
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Node relationship and message from the requested revision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceNode'
+        '404':
+          description: Revision or node unavailable
+  /api/media/source:
+    get:
+      operationId: getSourceAttachment
+      parameters:
+        - {name: conversation_id, in: query, required: true, schema: {type: string}}
+        - {name: revision, in: query, required: true, schema: {type: string}}
+        - {name: node_id, in: query, required: true, schema: {type: string}}
+        - {name: asset_id, in: query, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Preserved attachment associated with the exact source node and revision
+        '404':
+          description: The association or its bytes are unavailable
+  /api/archive/records:
+    get:
+      operationId: listAuxiliaryRecords
+      parameters:
+        - name: corpus
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [library, codex, shared_conversations, message_feedback, group_chats, sites, conversation_summaries]
+        - name: cursor
+          in: query
+          schema: {type: string, pattern: '^[0-9]+$'}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+        - name: source_id
+          in: query
+          description: Filter to an exact source record identity
+          schema: {type: string}
+      responses:
+        '200':
+          description: Supported records with allowlisted fields and a continuation cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records]
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuxiliaryRecord'
+                  next_cursor:
+                    type: [string, 'null']
+        '403':
+          description: Account, raw, unknown or otherwise excluded corpus
+components:
+  parameters:
+    ConversationId:
+      name: conversation_id
+      in: path
+      required: true
+      schema: {type: string}
+  schemas:
+    TranscriptView:
+      type: object
+      description: Additive fields on the existing conversation response
+      required: [id, messages, projection_diagnostics]
+      properties:
+        id: {type: string}
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/TypedMessage'
+        source_revision: {type: [string, 'null']}
+        projection_diagnostics:
+          type: array
+          items: {type: string}
+      additionalProperties: true
+    TypedMessage:
+      type: object
+      required: [id, role, parts, attachments, citations, segments]
+      properties:
+        id: {type: string}
+        role: {type: string}
+        parts:
+          description: Source order, including unknown parts
+          type: array
+          items:
+            $ref: '#/components/schemas/TypedPart'
+        attachments:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attachment'
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Citation'
+        segments:
+          type: array
+          description: Existing ordered rendering segments, extended with typed parts
+          items:
+            $ref: '../../004-frontend-formatting/contracts/message-rendering-api.yaml#/components/schemas/RenderSegment'
+      additionalProperties: true
+    TypedPart:
+      oneOf:
+        - $ref: '#/components/schemas/TextPart'
+        - $ref: '#/components/schemas/MediaPart'
+        - $ref: '#/components/schemas/TranscriptPart'
+        - $ref: '#/components/schemas/UnknownPart'
+    TextPart:
+      type: object
+      required: [kind, text]
+      properties:
+        kind: {const: text}
+        text: {type: string}
+    MediaPart:
+      type: object
+      required: [kind, attachment_index]
+      properties:
+        kind: {enum: [image, audio, video, file]}
+        attachment_index: {type: integer, minimum: 0}
+    TranscriptPart:
+      type: object
+      required: [kind, text]
+      properties:
+        kind: {const: transcription}
+        text: {type: string}
+    UnknownPart:
+      type: object
+      required: [kind, source_type, source_value]
+      description: Inspect as inert data. Never execute or render raw HTML.
+      properties:
+        kind: {const: unknown}
+        source_type: {type: [string, 'null']}
+        source_value: {}
+    Attachment:
+      type: object
+      required: [source_id, state]
+      properties:
+        source_id: {type: string}
+        original_name: {type: [string, 'null']}
+        mime_type: {type: [string, 'null']}
+        state: {enum: [available, missing, conflicting, unsupported, quarantined]}
+        url: {type: [string, 'null']}
+        reason: {type: [string, 'null']}
+    Citation:
+      type: object
+      required: [source_type, label, state]
+      properties:
+        source_type: {type: string}
+        label: {type: string}
+        url:
+          type: [string, 'null']
+          description: Validated HTTP or HTTPS URL or a revision-bound local source attachment URL
+        state: {enum: [available, missing, unsupported]}
+    SourceView:
+      type: object
+      required: [conversation_id, revision, revisions, selected_node_ids, nodes, diagnostics]
+      properties:
+        conversation_id: {type: string}
+        revision: {type: string}
+        revisions:
+          type: array
+          items: {type: string}
+        current_node: {type: [string, 'null']}
+        selected_node_ids:
+          type: array
+          items: {type: string}
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeSummary'
+        diagnostics:
+          type: array
+          items: {type: string}
+    NodeSummary:
+      type: object
+      required: [id, on_selected_path, has_message]
+      properties:
+        id: {type: string}
+        parent_id: {type: [string, 'null']}
+        on_selected_path: {type: boolean}
+        has_message: {type: boolean}
+    SourceNode:
+      type: object
+      required: [revision, node, message]
+      properties:
+        revision: {type: string}
+        node:
+          $ref: '#/components/schemas/NodeSummary'
+        message:
+          anyOf:
+            - $ref: '#/components/schemas/TypedMessage'
+            - type: 'null'
+    AuxiliaryRecord:
+      type: object
+      required: [corpus, source_id, revision, fields, provenance]
+      properties:
+        corpus: {type: string}
+        source_id: {type: string}
+        revision: {type: string}
+        fields:
+          type: object
+          description: Only fields allowed by the registered corpus schema are returned
+          additionalProperties: true
+        provenance:
+          type: array
+          items:
+            type: object
+            required: [export_id, member, record_index]
+            properties:
+              export_id: {type: string}
+              member: {type: string}
+              record_index: {type: integer, minimum: 0}

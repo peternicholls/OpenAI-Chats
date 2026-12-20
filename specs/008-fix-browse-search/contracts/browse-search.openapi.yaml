@@ -1,0 +1,87 @@
+openapi: 3.1.0
+info:
+  title: ChatGPT Archive browse and search behavior
+  version: 1.0.0
+  description: Behavioral excerpt for existing routes. Other parameters and response fields follow the existing API.
+paths:
+  /api/conversations:
+    get:
+      description: Stable primary sorting followed by conversation ID in the same direction. All uses sequential bounded pages with an identical sort and tag.
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 50}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+        - name: sort_by
+          in: query
+          schema: {type: string, default: date, enum: [date, title, messages, initiated_date, updated_date]}
+        - name: order
+          in: query
+          schema: {type: string, default: desc, enum: [asc, desc]}
+        - name: tag
+          in: query
+          schema: {type: string}
+      responses:
+        '200':
+          description: Page of conversation summaries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        '422':
+          description: Existing FastAPI validation response. The web client displays readable messages from detail entries.
+          content:
+            application/json:
+              example:
+                detail:
+                  - loc: [query, limit]
+                    msg: Input should be less than or equal to 100
+        '429':
+          description: Existing rate limit response. The web view keeps successfully loaded rows and offers retry.
+  /api/search:
+    post:
+      description: Plain keyword searches accept full stops. Quoted and explicit expressions follow existing rules. Hybrid keyword matching uses the same plain-term preparation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                  examples: ['dot.', 'config.json']
+                search_type: {type: string, enum: [keyword, hybrid, semantic], default: keyword}
+      responses:
+        '200':
+          description: Existing page of search results.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+        '400':
+          description: Invalid keyword input. A full-stop-only query uses the existing no-valid-terms message.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [detail]
+                properties:
+                  detail: {type: string}
+              example:
+                detail: Search query contains no valid search terms
+components:
+  schemas:
+    Page:
+      type: object
+      required: [items, total, offset, limit]
+      properties:
+        items:
+          type: array
+          items: {type: object}
+        total: {type: integer}
+        offset: {type: integer}
+        limit: {type: integer}

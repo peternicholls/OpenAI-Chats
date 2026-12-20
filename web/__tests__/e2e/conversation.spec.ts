@@ -22,6 +22,33 @@ test.describe('Conversation View', () => {
         })
     })
 
+    test('pages through one continuous transcript without moving the sidebar', async ({ page }) => {
+        const messages = Array.from({ length: 64 }, (_, i) => ({
+            id: String(i), role: i % 2 ? 'assistant' : 'user',
+            content: `Turn ${i + 1}`, create_time: 1700000000 + i, attachments: [],
+        }))
+        await page.route('**/api/conversations/long-chat', route => route.fulfill({
+            json: { id: 'long-chat', title: 'Long chat', tags: [], messages, message_count: messages.length },
+        }))
+        await page.goto('/conversation/long-chat')
+        const transcript = page.getByRole('region', { name: 'Conversation messages' })
+        const position = () => transcript.evaluate(el => el.scrollTop)
+        await expect(transcript.getByText('Turn 64', { exact: true })).toBeAttached()
+        await expect(page.getByRole('navigation', { name: 'Conversation pages' })).toHaveCount(0)
+        const sidebar = page.locator('aside[aria-label="Primary"]')
+        const bounds = await sidebar.boundingBox()
+        await page.keyboard.press('PageDown')
+        await expect.poll(position).toBeGreaterThan(0)
+        await expect.poll(() => sidebar.boundingBox()).toEqual(bounds)
+        await page.keyboard.press('PageUp')
+        await expect.poll(position).toBe(0)
+        await transcript.focus()
+        await page.keyboard.press('PageDown')
+        await expect.poll(position).toBeGreaterThan(0)
+        await transcript.evaluate(el => el.scrollTop = el.scrollHeight)
+        await expect(transcript.getByText('Turn 64', { exact: true })).toBeInViewport()
+    })
+
     test('should render markdown segments as formatted transcript content', async ({ page }) => {
         await page.route('**/api/conversations/conv-formatted-markdown', async (route) => {
             await route.fulfill({

@@ -20,6 +20,7 @@ from api.routers import (
     media,
     progress,
     search,
+    sections,
     settings,
     tags,
 )
@@ -110,6 +111,10 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Failed to load persisted progress state: %s", e)
 
+    from api.services.local_embeddings import recover
+
+    recover()
+
     # Warn if binding to 0.0.0.0
     host = os.environ.get("API_HOST", "0.0.0.0")  # noqa: S104
     if host == "0.0.0.0":  # noqa: S104
@@ -147,3 +152,4 @@ app.include_router(progress.router)
 app.include_router(import_router.router)
 app.include_router(settings.router)
 app.include_router(media.router)
+app.include_router(sections.router)

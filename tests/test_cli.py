@@ -1,8 +1,12 @@
 """Integration tests for CLI commands."""
 
 import json
+import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
+from zipfile import ZipFile
+
 from click.testing import CliRunner
 
 from chatgpt_archive.cli import main
@@ -17,7 +21,7 @@ class TestCLI:
         result = runner.invoke(main, ['--version'])
         assert result.exit_code == 0
         assert "chatgpt-archive" in result.output
-        assert "1.0.0-beta" in result.output
+        assert "0.2.0" in result.output
     
     def test_help_option(self):
         """Test --help flag."""
@@ -35,7 +39,7 @@ class TestCLI:
         runner = CliRunner()
         result = runner.invoke(main, ['import', '--help'])
         assert result.exit_code == 0
-        assert "ARCHIVE_DIR" in result.output
+        assert "ARCHIVE_PATH" in result.output
     
     def test_import_missing_directory(self):
         """Test import with nonexistent directory."""
@@ -151,3 +155,75 @@ class TestCommandAliases:
         runner = CliRunner()
         result = runner.invoke(main, ['show', '--help'])
         assert "view" in result.output.lower() or result.exit_code == 0
+def test_import_zip_and_repeat_from_extracted_folder(tmp_path):
+    payload = json.dumps([{"id": "fresh", "title": "New chat"}])
+    archive = tmp_path / "fresh.zip"
+    with ZipFile(archive, "w") as zipped:
+        zipped.writestr("export/conversations.json", payload)
+        zipped.writestr("attachments/ignored.txt", "ignored")
+    original = archive.read_bytes()
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    extracted = folder / "conversations.json"
+    extracted.write_text(payload, encoding="utf-8")
+
+    runner = CliRunner()
+    options = ["--db", str(tmp_path / "archive.db"), "--json", "import"]
+    added = runner.invoke(main, [*options, str(archive)])
+    assert added.exit_code == 0, added.output
+    assert json.loads(added.stdout)["delta"] == {
+        "conversations_added": 1, "conversations_updated": 0,
+        "conversations_unchanged": 0, "messages_added": 0, "no_changes": False,
+    }
+
+    repeat = runner.invoke(main, [*options, str(folder)])
+    assert repeat.exit_code == 0, repeat.output
+    result = json.loads(repeat.stdout)
+    assert result["conversations_imported"] == 1
+    assert result["messages_imported"] == 0
+    assert result["delta"] == {
+        "conversations_added": 0, "conversations_updated": 0,
+        "conversations_unchanged": 1, "messages_added": 0, "no_changes": True,
+    }
+    assert archive.read_bytes() == original
+    assert extracted.read_text(encoding="utf-8") == payload
+
+    extracted.write_text('[{"id":"valid"},null]', encoding="utf-8")
+    failure = runner.invoke(main, [*options, str(folder)])
+    assert failure.exit_code != 0
+    assert failure.stdout == ""
+    assert json.loads(failure.stderr)["error"] == "invalid_json"
+
+
+def test_import_write_failure_is_not_reported_as_success(tmp_path):
+    from chatgpt_archive.db import init_db
+
+    db_path = tmp_path / "archive.db"
+    with closing(init_db(db_path)) as conn, conn:
+        conn.execute("""CREATE TRIGGER fail_second_chat BEFORE INSERT ON conversations
+            WHEN new.openai_id='fail' BEGIN SELECT RAISE(ABORT, 'test write failure'); END""")
+    archive_dir = tmp_path / "export"
+    archive_dir.mkdir()
+    (archive_dir / "conversations.json").write_text('[{"id":"first"},{"id":"fail"}]')
+    result = CliRunner().invoke(main, ["--db", str(db_path), "--json", "import", str(archive_dir)])
+    assert result.exit_code == 3
+    assert result.stdout == ""
+    assert "test write failure" in json.loads(result.stderr)["message"]
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
+def test_keyword_search_accepts_full_stops(tmp_path):
+    from tests.dotted_fixture import seed_keywords
+
+    db_path = tmp_path / "dotted.db"
+    runner = CliRunner()
+    args = ["--db", str(db_path), "--json", "search"]
+    for query, expected in seed_keywords(db_path).items():
+        result = runner.invoke(main, [*args, query])
+        assert result.exit_code == 0, result.output
+        assert sorted(item["id"] for item in json.loads(result.stdout)["results"]) == expected, query
+
+    result = runner.invoke(main, [*args, "..."])
+    assert result.exit_code == 2
+    assert "no valid search terms" in result.stderr

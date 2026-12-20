@@ -1,6 +1,9 @@
 """Tests for the search endpoint."""
 
 import pytest
+from pydantic import ValidationError
+
+from api.models.requests import SearchRequest
 
 
 class TestSearch:
@@ -63,8 +66,29 @@ class TestSearch:
         item = data["items"][0]
         assert "conversation_id" in item
         assert "title" in item
+        assert "update_time" in item
         assert "preview" in item
         assert "match_count" in item
+
+    @pytest.mark.asyncio
+    async def test_search_accepts_initiated_date_sort(self, client):
+        """Search should accept initiated-date ordering in the request body."""
+        response = await client.post(
+            "/api/search",
+            json={"query": "Python", "sort_by": "initiated_date", "order": "asc"},
+        )
+
+        assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_search_accepts_updated_date_sort(self, client):
+        """Search should accept updated-date ordering in the request body."""
+        response = await client.post(
+            "/api/search",
+            json={"query": "Python", "sort_by": "updated_date", "order": "desc"},
+        )
+
+        assert response.status_code == 200
 
     @pytest.mark.asyncio
     async def test_search_allows_plain_text_with_and(self, client):
@@ -112,3 +136,19 @@ class TestSearchTypes:
 
         assert invalid.status_code == 200
         assert invalid.json() == keyword.json()
+
+
+class TestSearchContracts:
+    """Foundational contract tests for search request validation."""
+
+    def test_search_request_accepts_date_sort_fields(self):
+        """Search request model should accept the new date sort values."""
+        request = SearchRequest(query="Python", sort_by="updated_date", order="asc")
+
+        assert request.sort_by == "updated_date"
+        assert request.order == "asc"
+
+    def test_search_request_rejects_invalid_sort_field(self):
+        """Search request model should reject unknown sort fields."""
+        with pytest.raises(ValidationError):
+            SearchRequest(query="Python", sort_by="unexpected")

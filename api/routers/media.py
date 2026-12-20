@@ -1,5 +1,7 @@
 """Media endpoints for serving archive attachments."""
 
+from contextlib import closing
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
@@ -7,9 +9,25 @@ from api.middleware.validation import (
     validate_media_conversation_id,
     validate_media_file_id,
 )
-from api.services import media_service
+from api.services import archive_service, media_service
 
 router = APIRouter(tags=["Media"])
+
+
+@router.get("/api/media/source")
+def get_source_media(conversation_id: str, revision: str, node_id: str, asset_id: str) -> FileResponse:
+    """Serve bytes linked to the requested source node, with inert downloads for other files."""
+    with closing(archive_service.get_connection()) as conn:
+        result = media_service.resolve_source_media(conn, conversation_id, revision, node_id, asset_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Source attachment unavailable")
+    path, mime_type, filename, inline = result
+    return FileResponse(
+        path, filename=filename, media_type=mime_type,
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+                 "Content-Security-Policy": "sandbox; default-src 'none'"},
+    )
 
 
 @router.get("/api/media/root/{file_id}")

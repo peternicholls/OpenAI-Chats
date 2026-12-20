@@ -1,30 +1,33 @@
-"use client";
+import { ChevronDown } from "lucide-react";
+import type { ThinkingSegment } from "@/types";
 
-import { CircleHelp } from "lucide-react";
+export type ActivityType = ThinkingSegment["activity_type"];
 
-import { ExpandableInfoBlock } from "@/components/conversations/ExpandableInfoBlock";
+const badge = "inline-flex items-center gap-1 rounded-full bg-muted/60 px-2 py-0.5 text-[11px] font-normal leading-4 text-muted-foreground";
 
-const activityLabels = {
-    reasoning: "Reasoning",
-    search: "Searched the web",
-    both: "Reasoning and web search",
-} as const;
-
-export type ActivityType = keyof typeof activityLabels;
-
-export function ThinkingBlock({ activityType }: { activityType: ActivityType }) {
-    const label = activityLabels[activityType] ?? activityLabels.reasoning;
+export function ThinkingBlock({ activityType, summary }: {
+    activityType: ActivityType;
+    summary?: string | null;
+}) {
+    const text = summary?.trim();
+    const search = activityType !== "reasoning";
 
     return (
-        <ExpandableInfoBlock
-            testId="thinking-block"
-            label={label}
-            details="Detailed reasoning content is not included in the ChatGPT export format."
-            icon={<CircleHelp className="h-3.5 w-3.5 shrink-0" />}
-            collapsedClassName="bg-muted text-muted-foreground"
-            buttonClassName="hover:text-foreground"
-            detailsClassName="px-3 pb-2.5 pt-0 text-[12.5px] italic leading-relaxed text-muted-foreground/75"
-            ariaLabel={`Toggle ${label.toLowerCase()} details`}
-        />
+        <div data-testid="thinking-block" className="flex flex-wrap items-start gap-1.5">
+            {search && <span className={badge}>Searched the web</span>}
+            {activityType !== "search" && (text ? (
+                <details className="group min-w-0">
+                    <summary className={`${badge} cursor-pointer list-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden`}>
+                        Reasoning
+                        <ChevronDown aria-hidden="true" className="size-3 group-open:rotate-180" />
+                    </summary>
+                    <p className="mt-2 border-l pl-3 text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground wrap-anywhere">
+                        {text}
+                    </p>
+                </details>
+            ) : (
+                <span className={badge}>Reasoning not available</span>
+            ))}
+        </div>
     );
 }

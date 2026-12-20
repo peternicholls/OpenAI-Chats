@@ -9,33 +9,39 @@ Commands:
 """
 
 import json
+import sqlite3
 import sys
+import zipfile
 from pathlib import Path
 
 import click  # type: ignore[import-untyped]
 
-from chatgpt_archive import __version__
+from chatgpt_archive import (
+    __version__,
+    export_members,
+    importer,
+    reconciliation,
+    recovery,
+)
+from chatgpt_archive.db import add_tag as db_add_tag
+from chatgpt_archive.db import delete_conversation as db_delete_conversation
 from chatgpt_archive.db import (
-    get_db_path,
     get_connection,
-    get_db_size,
     get_conversation_by_id,
     get_conversation_messages,
-    list_conversations as db_list_conversations,
-    delete_conversation as db_delete_conversation,
-    add_tag as db_add_tag,
-    remove_tag as db_remove_tag,
-    get_conversation_tags as db_get_tags,
-    list_all_tags as db_list_all_tags,
-    list_conversations_by_tag as db_list_by_tag,
+    get_db_path,
+    get_db_size,
 )
-from chatgpt_archive import importer
-from chatgpt_archive.media import get_archive_media_dir, persist_archive_media
+from chatgpt_archive.db import get_conversation_tags as db_get_tags
+from chatgpt_archive.db import list_all_tags as db_list_all_tags
+from chatgpt_archive.db import list_conversations as db_list_conversations
+from chatgpt_archive.db import list_conversations_by_tag as db_list_by_tag
+from chatgpt_archive.db import remove_tag as db_remove_tag
 from chatgpt_archive.search import (
+    InvalidQueryError,
     execute_search,
     format_results_human,
     format_results_json,
-    InvalidQueryError,
 )
 
 
@@ -114,43 +120,150 @@ def main(ctx: click.Context, db: str | None, json_output: bool) -> None:
     ctx.obj["json_output"] = json_output
 
 
-@main.command("import")  # type: ignore[attr-defined]
-@click.argument("archive_dir", type=click.Path(exists=True, file_okay=False))
+@main.command("recover-media")  # type: ignore[attr-defined]
+@click.argument("archive_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--apply", is_flag=True, help="Copy verified assets; default is a read-only inventory.")
+@click.option("--inventory", "reviewed_path", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="Previously reviewed inventory JSON, required with --apply.")
+@click.option("--archive-dir", type=click.Path(file_okay=False, path_type=Path),
+              help="API archive media directory, if configured in settings.")
+@click.option("--asset", "assets", multiple=True,
+              help="Select an available asset ID for recovery. Repeat to select several.")
+@click.option("--limit", type=click.IntRange(min=1), default=None,
+              help="Optionally limit the number of assets copied in this batch.")
 @click.pass_context
-def import_archive(ctx: click.Context, archive_dir: str) -> None:
+def recover_media(ctx: click.Context, archive_path: Path, apply: bool, limit: int | None,
+                  reviewed_path: Path | None, archive_dir: Path | None, assets: tuple[str, ...]) -> None:
+    """Inventory or recover images for existing messages from a local export."""
+    try:
+        db = ctx.obj["db_path"]
+        if apply and reviewed_path is None:
+            raise click.UsageError("--apply requires a reviewed --inventory JSON file")
+        if assets and not apply:
+            raise click.UsageError("--asset requires --apply")
+        reviewed = json.loads(reviewed_path.read_text()) if apply and reviewed_path else None
+        if apply and not isinstance(reviewed, dict):
+            raise click.UsageError("Inventory must be a JSON object")
+        result = (recovery.recover(db, archive_path, limit=limit, reviewed=reviewed, archive_dir=archive_dir, assets=assets)
+                  if apply else recovery.inventory(db, archive_path, archive_dir=archive_dir))
+        click.echo(json.dumps(result, indent=2))
+    except (OSError, ValueError, sqlite3.Error, zipfile.BadZipFile, importer.ImportError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@main.group("source")
+def source_group() -> None:
+    """Inspect preserved export evidence on the local machine."""
+
+
+@source_group.command("list")
+@click.pass_context
+def source_list(ctx: click.Context) -> None:
+    """Print export identities, checkpoint state and receipts."""
+    try:
+        click.echo(json.dumps(export_members.list_source_exports(ctx.obj["db_path"]), indent=2))
+    except (OSError, sqlite3.Error) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@source_group.command("members")
+@click.argument("export_id")
+@click.pass_context
+def source_members(ctx: click.Context, export_id: str) -> None:
+    """Print the local inventory for an export identity."""
+    try:
+        click.echo(json.dumps(export_members.list_export_members(ctx.obj["db_path"], export_id), indent=2))
+    except (OSError, sqlite3.Error) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@source_group.command("copy-member")
+@click.argument("export_id")
+@click.argument("ordinal", type=click.IntRange(min=0))
+@click.argument("destination", type=click.Path(dir_okay=False, path_type=Path))
+@click.pass_context
+def source_copy_member(ctx: click.Context, export_id: str, ordinal: int, destination: Path) -> None:
+    """Copy verified source bytes to a new local file."""
+    try:
+        export_members.copy_export_member(ctx.obj["db_path"], export_id, ordinal, destination)
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@main.group("reconcile")
+def reconcile_group() -> None:
+    """Inventory source evidence and apply a reviewed reconciliation plan."""
+
+
+@reconcile_group.command("inventory")
+@click.argument("archive_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--conversation", help="Review a single public conversation ID.")
+@click.option("--node", help="Review a single node's missing metadata within that conversation.")
+@click.pass_context
+def reconcile_inventory(
+    ctx: click.Context, archive_path: Path, conversation: str | None, node: str | None
+) -> None:
+    """Print a read-only reconciliation plan for review."""
+    try:
+        plan = reconciliation.create_reviewed_plan(
+            ctx.obj["db_path"], archive_path, conversation_id=conversation, node_id=node
+        )
+        click.echo(json.dumps(plan, indent=2))
+    except (OSError, sqlite3.Error, ValueError, zipfile.BadZipFile, importer.ImportError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@reconcile_group.command("apply")
+@click.argument("archive_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--plan", required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--backup", required=True, type=click.Path(dir_okay=False, path_type=Path))
+@click.pass_context
+def reconcile_apply(ctx: click.Context, archive_path: Path, plan: Path, backup: Path) -> None:
+    """Apply the reviewed plan after verifying the source and taking a backup."""
+    try:
+        reviewed = json.loads(plan.read_text())
+        if not isinstance(reviewed, dict):
+            raise ValueError("Reviewed plan must be a JSON object")
+        result = reconciliation.apply_reviewed_plan(ctx.obj["db_path"], archive_path, backup, reviewed)
+        click.echo(json.dumps(result, indent=2))
+    except (OSError, sqlite3.Error, ValueError, zipfile.BadZipFile, importer.ImportError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+@main.command("import")  # type: ignore[attr-defined]
+@click.argument("archive_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--resume", help="Resume the indicated source identity.")
+@click.pass_context
+def import_archive(ctx: click.Context, archive_path: Path, resume: str | None) -> None:
     """Import conversations from ChatGPT export archive.
 
-    ARCHIVE_DIR is the path to the extracted ChatGPT export directory
-    containing conversations.json.
+    ARCHIVE_PATH is a ChatGPT export ZIP or extracted export directory.
 
     \b
     Example:
-        chatgpt-archive import ~/Downloads/chatgpt-export/
+        chatgpt-archive import ~/Downloads/chatgpt-export.zip
     """
     db_path = ctx.obj["db_path"]
     json_output = ctx.obj["json_output"]
-    archive_path = Path(archive_dir)
 
     try:
         if not json_output:
             click.echo(f"Importing from {archive_path}...")
 
-        # Progress tracking
-        total = 0
-
         def progress_callback(current: int, total_count: int) -> None:
-            nonlocal total
-            total = total_count
             if not json_output and current % 100 == 0:
                 click.echo(
                     f"  Processed {current}/{total_count} conversations...", err=True
                 )
 
-        # Run import
-        conversations_imported, messages_imported = importer.import_archive(
-            archive_path, db_path, progress_callback
+        def member_progress(current: int, total: int) -> None:
+            if not json_output and (current == total or current % 100 == 0):
+                click.echo(f"  Read {current}/{total} export members...", err=True)
+
+        refresh = importer.refresh_archive(
+            archive_path, db_path, progress_callback, member_progress=member_progress, resume=resume
         )
-        media_dir = persist_archive_media(archive_path)
+        delta = refresh.delta
 
         # Get database size
         db_size = get_db_size(db_path)
@@ -159,19 +272,28 @@ def import_archive(ctx: click.Context, archive_dir: str) -> None:
         if json_output:
             result = {
                 "status": "success",
-                "conversations_imported": conversations_imported,
-                "messages_imported": messages_imported,
+                "conversations_imported": refresh.conversations_processed,
+                "messages_imported": delta.messages_added,
+                "delta": delta.as_dict(),
+                "media": refresh.media,
+                "fidelity": refresh.fidelity,
                 "database_path": str(db_path),
                 "database_size_bytes": db_size,
-                "archive_media_dir": str(media_dir),
             }
             click.echo(json.dumps(result, indent=2))
         else:
             click.echo("\n✓ Import complete!")
-            click.echo(f"  Conversations: {conversations_imported}")
-            click.echo(f"  Messages: {messages_imported}")
+            if delta.no_changes:
+                click.echo("No changes to the archive.")
+            click.echo(f"  Conversations added: {delta.conversations_added}")
+            click.echo(f"  Conversations updated: {delta.conversations_updated}")
+            click.echo(f"  Conversations unchanged: {delta.conversations_unchanged}")
+            click.echo(f"  Messages added: {delta.messages_added}")
+            if refresh.fidelity:
+                click.echo(f"  Source preservation: {refresh.fidelity}")
+            if refresh.media:
+                click.echo(f"  Image import: {refresh.media}")
             click.echo(f"  Database: {db_path} ({db_size / 1024 / 1024:.1f} MB)")
-            click.echo(f"  Archive media: {media_dir}")
 
         sys.exit(0)
 
@@ -191,58 +313,13 @@ def import_archive(ctx: click.Context, archive_dir: str) -> None:
             click.echo(f"Error: {e}", err=True)
         sys.exit(2)
 
-    except Exception as e:
+    except importer.ImportError as e:
         if json_output:
             error = {"status": "error", "error": "import_failed", "message": str(e)}
             click.echo(json.dumps(error), err=True)
         else:
             click.echo(f"Error: Import failed: {e}", err=True)
         sys.exit(3)
-
-
-@main.command("verify-media")  # type: ignore[attr-defined]
-@click.argument(
-    "archive_dir", type=click.Path(exists=True, file_okay=False), required=False
-)
-@click.pass_context
-def verify_media(ctx: click.Context, archive_dir: str | None) -> None:
-    """Verify the configured archive media directory exists and is readable."""
-    json_output = ctx.obj["json_output"]
-    resolved_dir = (
-        Path(archive_dir).expanduser()
-        if archive_dir
-        else get_archive_media_dir(db_path=ctx.obj["db_path"])
-    )
-
-    exists = resolved_dir.exists()
-    conversations_json = (resolved_dir / "conversations.json").exists()
-    root_files = (
-        sum(1 for path in resolved_dir.glob("file-*") if path.is_file())
-        if exists
-        else 0
-    )
-    conversation_dirs = (
-        sum(1 for path in resolved_dir.iterdir() if path.is_dir()) if exists else 0
-    )
-
-    payload = {
-        "archive_media_dir": str(resolved_dir),
-        "exists": exists,
-        "has_conversations_json": conversations_json,
-        "root_file_count": root_files,
-        "conversation_dir_count": conversation_dirs,
-    }
-
-    if json_output:
-        click.echo(json.dumps(payload, indent=2))
-    else:
-        click.echo(f"Archive media directory: {resolved_dir}")
-        click.echo(f"  Exists: {'yes' if exists else 'no'}")
-        click.echo(f"  conversations.json: {'yes' if conversations_json else 'no'}")
-        click.echo(f"  Root files: {root_files}")
-        click.echo(f"  Conversation directories: {conversation_dirs}")
-
-    sys.exit(0 if exists else 1)
 
 
 @main.command()  # type: ignore[attr-defined]
@@ -311,8 +388,8 @@ def search(
                 # Use semantic/hybrid search
                 try:
                     from chatgpt_archive.search import (
-                        execute_semantic_search,
                         execute_hybrid_search,
+                        execute_semantic_search,
                     )
 
                     if hybrid:
@@ -402,14 +479,14 @@ def embed(
         sys.exit(1)
 
     try:
+        from chatgpt_archive.db import init_embeddings_schema
         from chatgpt_archive.embeddings import (
-            embed_messages,
-            estimate_cost,
-            EmbeddingProgress,
             APIKeyMissingError,
             EmbeddingError,
+            EmbeddingProgress,
+            embed_messages,
+            estimate_cost,
         )
-        from chatgpt_archive.db import init_embeddings_schema
     except ImportError:
         click.echo(
             "Error: Semantic search requires additional packages. "

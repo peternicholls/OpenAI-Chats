@@ -1,5 +1,7 @@
 """Settings router for user preferences."""
 
+from typing import Literal
+
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
@@ -21,6 +23,8 @@ class UserSettings(BaseModel):
     embedding_model: str = Field(
         "text-embedding-3-small", description="Model for embeddings"
     )
+    embedding_provider: Literal["openai", "ollama"] = "openai"
+    ollama_model: str = Field("nomic-embed-text:latest", min_length=1, max_length=200)
     items_per_page: int = Field(
         50, description="Number of conversations per page (FR-022)"
     )
@@ -45,6 +49,8 @@ class UserSettingsUpdate(BaseModel):
     sidebar_open: bool | None = None
     sidebar_collapsed: bool | None = None
     embedding_model: str | None = None
+    embedding_provider: Literal["openai", "ollama"] | None = None
+    ollama_model: str | None = Field(None, min_length=1, max_length=200)
     items_per_page: int | None = None
     archive_media_dir: str | None = None
     code_line_numbers: bool | None = None
@@ -71,6 +77,10 @@ async def update_settings(updates: UserSettingsUpdate) -> UserSettings:
     """
     current = load_settings()
     update_dict = updates.model_dump(exclude_unset=True)
+    if updates.embedding_provider is None:
+        update_dict.pop("embedding_provider", None)
+    if updates.ollama_model is None:
+        update_dict.pop("ollama_model", None)
     current.update(update_dict)
     save_settings(current)
     return UserSettings(**current)

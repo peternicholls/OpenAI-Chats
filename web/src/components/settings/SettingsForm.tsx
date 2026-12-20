@@ -132,7 +132,7 @@ export function SettingsForm() {
                                 placeholder="/path/to/extracted/archive"
                             />
                             <p className="text-sm text-muted-foreground">
-                                Optional path to an extracted archive used for inline media lookup.
+                                The extracted export supplies inline media, Codex sessions, files and finance records. In Docker, CHATGPT_ARCHIVE_HOST_DIR controls the mounted folder and takes precedence over this field.
                             </p>
                         </div>
 

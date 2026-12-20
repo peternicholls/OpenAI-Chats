@@ -36,8 +36,8 @@ async def toggle_favorite(conversation_id: str) -> dict:
 
 @router.get("/api/favorites", response_model=PaginatedResponse)
 async def list_favorites(
-    sort_by: str = Query("date", enum=["date", "title", "messages"]),
-    order: str = Query("desc", enum=["asc", "desc"]),
+    sort_by: str = Query("date", json_schema_extra={"enum": ["date", "title", "messages"]}),
+    order: str = Query("desc", json_schema_extra={"enum": ["asc", "desc"]}),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> PaginatedResponse:

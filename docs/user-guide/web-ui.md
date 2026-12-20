@@ -67,7 +67,7 @@ Details:
 - `web` is the production Next.js standalone server created by `next build`.
 - `api` runs `uvicorn api.main:app`.
 - SSE buffering is disabled in nginx so import progress streams correctly.
-- Uploads are capped at `500M` by nginx.
+- Archive uploads are streamed to temporary storage.
 
 ## Data and Media
 

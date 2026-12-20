@@ -49,6 +49,9 @@ services:
       
       # API_PORT: Port for the API server
       - API_PORT=8000
+
+      # Ollama runs on the host. Override for your local deployment if needed.
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       
       # CORS_ORIGINS: JSON array of allowed origins for CORS
       # Must include the frontend URL. Add production domains as needed.

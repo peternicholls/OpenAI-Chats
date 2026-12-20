@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense } from "react";
-import { ArrowLeft, ArrowRight, Download, HelpCircle, MessageSquare, Settings, Upload, X } from "lucide-react";
+import { Suspense, useEffect } from "react";
+import { CalendarDays, ArrowLeft, ArrowRight, Download, HelpCircle, MessageSquare, Settings, Upload, X } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { buildBrowseLocation, DATE_BROWSE_RETURN_TO_KEY, sanitizeReturnTo } from "@/lib/dateBrowseNavigation";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SidebarConversationList } from "@/components/layout/SidebarConversationList";
@@ -10,6 +12,7 @@ import { SidebarFavoritesSection } from "@/components/layout/SidebarFavoritesSec
 import { SidebarSearch } from "@/components/layout/SidebarSearch";
 import { SidebarTagsSection } from "@/components/layout/SidebarTagsSection";
 import { useSidebarUi } from "@/components/layout/SidebarUiContext";
+import { hasChatSidebar } from "./archiveSections";
 import { cn } from "@/lib/utils";
 
 const FOOTER_LINKS: Array<{
@@ -30,6 +33,32 @@ const FOOTER_LINKS: Array<{
             external: true,
         },
     ];
+
+function DateBrowseLink({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
+    const location = buildBrowseLocation(pathname, searchParams.toString());
+    const returnTo = sanitizeReturnTo(location);
+    useEffect(() => {
+        if (returnTo) window.sessionStorage.setItem(DATE_BROWSE_RETURN_TO_KEY, returnTo);
+    }, [returnTo]);
+    return (
+        <Link
+            href={returnTo ? `/date?returnTo=${encodeURIComponent(returnTo)}` : "/date"}
+            onClick={onNavigate}
+            aria-label="Browse by date"
+            aria-current={pathname === "/date" ? "page" : undefined}
+            className={cn(compact
+                ? "flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+                : "flex items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] text-muted-foreground hover:bg-muted hover:text-foreground",
+                pathname === "/date" && "bg-primary/10 text-primary"
+            )}
+        >
+            <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            {!compact && <span>Browse by date</span>}
+        </Link>
+    );
+}
 
 function CollapsedRail() {
     const { toggleCollapsed } = useSidebarUi();
@@ -68,6 +97,7 @@ function CollapsedRail() {
                 </Tooltip>
             </div>
             <div className="mt-auto flex flex-col items-center gap-1 px-2 pb-3">
+                <Suspense fallback={null}><DateBrowseLink compact /></Suspense>
                 {FOOTER_LINKS.map(({ name, href, icon: Icon, tooltip, external }) => (
                     <Tooltip key={name}>
                         <TooltipTrigger asChild>
@@ -104,22 +134,10 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
     return (
         <div className="flex h-full min-h-0 flex-col">
             <div className="shrink-0 px-3 pt-4 pb-2">
-                <div className="mb-3 flex items-center gap-2">
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <Link
-                                href="/"
-                                onClick={() => onNavigate?.()}
-                                className="flex flex-1 items-center gap-2 rounded-md px-1 py-1 text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                                <MessageSquare className="h-5 w-5 text-primary" aria-hidden="true" />
-                                <span className="text-base font-bold tracking-tight">ChatGPT Archive</span>
-                            </Link>
-                        </TooltipTrigger>
-                        <TooltipContent side="bottom" align="start">
-                            Return to the conversation browser
-                        </TooltipContent>
-                    </Tooltip>
+                <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1 max-md:mr-8">
+                        <SidebarSearch onNavigate={onNavigate} />
+                    </div>
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
@@ -139,9 +157,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                         <TooltipContent side="bottom">Collapse sidebar</TooltipContent>
                     </Tooltip>
                 </div>
-                <SidebarSearch onNavigate={onNavigate} />
             </div>
-            <hr className="border-border" role="presentation" />
 
             <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 pt-2">
                 <Suspense fallback={null}>
@@ -159,6 +175,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
             <hr className="border-border" role="presentation" />
             <nav aria-label="Utilities" className="shrink-0 px-2 py-2">
+                <Suspense fallback={null}><DateBrowseLink onNavigate={onNavigate} /></Suspense>
                 <ul className="grid grid-cols-2 gap-1">
                     {FOOTER_LINKS.map(({ name, href, icon: Icon, tooltip, external }) => (
                         <li key={name}>
@@ -198,6 +215,8 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 export function Sidebar() {
     const { isCollapsed, isMobileOpen, setMobileOpen } = useSidebarUi();
+    const pathname = usePathname();
+    if (!hasChatSidebar(pathname)) return null;
 
     return (
         <>
@@ -207,7 +226,7 @@ export function Sidebar() {
                 <aside
                     aria-label="Primary"
                     className={cn(
-                        "hidden w-72 shrink-0 border-r bg-(--sidebar-surface) md:flex md:flex-col"
+                        "hidden w-80 shrink-0 border-r bg-(--sidebar-surface) md:flex md:flex-col"
                     )}
                 >
                     <SidebarContent />
@@ -227,7 +246,7 @@ export function Sidebar() {
                         className="absolute inset-0 bg-foreground/40 backdrop-blur-sm"
                         onClick={() => setMobileOpen(false)}
                     />
-                    <aside className="relative flex h-full w-72 max-w-[85vw] flex-col border-r bg-(--sidebar-surface) shadow-xl">
+                    <aside className="relative flex h-full w-80 max-w-[85vw] flex-col border-r bg-(--sidebar-surface) shadow-xl">
                         <button
                             type="button"
                             aria-label="Close navigation"

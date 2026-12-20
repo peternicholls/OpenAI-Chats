@@ -386,3 +386,25 @@ class TestThinkingSegmentScoping:
 
         assert detail["message_count"] == 3
         assert detail["visible_message_count"] == 2
+
+    def test_only_exported_summary_reaches_reasoning_dropdown(self, tmp_path, monkeypatch):
+        import json
+
+        from api.services import archive_service
+        from chatgpt_archive import db
+
+        path = self._make_db(tmp_path)
+        monkeypatch.setenv("CHATGPT_ARCHIVE_DB", str(path))
+        monkeypatch.setenv("DB_PATH", str(path))
+        conn = db.init_db(path)
+        db.ensure_source_evidence_fields(conn)
+        conn.execute("DELETE FROM messages WHERE openai_id = 'msg-user'")
+        payload = {"content": {"thoughts": [{"summary": "Checking sources", "content": "unused"}]}}
+        conn.execute("UPDATE messages SET source_payload = ? WHERE openai_id = 'msg-thoughts'",
+                     (json.dumps(payload),))
+        conn.commit()
+        conn.close()
+        detail = archive_service.get_conversation("think-test-conv")
+        segment = detail["messages"][0]["segments"][0]
+        assert segment.kind == "thinking"
+        assert segment.text == "Checking sources"

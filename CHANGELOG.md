@@ -7,37 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0-beta] - 2026-04-22
+### Fixed
+- Import split ChatGPT exports containing numbered conversation JSON files from ZIPs or extracted folders.
 
-### Release Tags
-- `v1.0.0-beta`
+## [0.2.0] - 2026-12-18
 
 ### Breaking Changes
 - **Python 3.10+ required for CLI/library**: The minimum Python version for the ChatGPT Archive CLI and core library has been raised from 3.8 to 3.10. Users on Python 3.8 or 3.9 must upgrade before installing this version. The API backend and API Docker image continue to require Python 3.11+.
 
 ### Added
+- **Incremental archive refresh**: Import a new ChatGPT ZIP or extracted folder into an existing archive. The importer reports committed changes, skips duplicate messages, preserves local tags and favorites, and rolls back failed imports.
+- **Browse by date**: Find conversations on a calendar, see chats with unknown dates separately, and sort search results by initiated or updated date.
+- **Local Ollama embeddings**: Choose an installed local model in Embeddings settings for indexing and semantic search. Pause, stop, resume, or rerun indexing without mixing vectors from different model revisions.
+- **Embedding dashboard**: View coverage by year, a color-coded batch queue with hover details, average throughput, estimated time remaining, and elapsed active time.
 - **Web UI Test Suite**: Comprehensive testing infrastructure for the web UI feature
   - API integration tests (62 tests) covering all endpoints
-  - Frontend unit tests with Vitest and Testing Library, expanded to cover transcript rendering, attachment layout, and sidebar interactions
+  - Frontend unit tests (55 tests) with vitest and testing-library
   - E2E tests (27 tests) with Playwright
   - MSW mocking for API requests
   - Test utilities and fixtures
-- **Rich conversation transcript rendering in the web UI**
-  - Markdown transcripts now render headings, lists, links, blockquotes, tables, code blocks, and KaTeX math instead of exposing raw message syntax
-  - ChatGPT inline citation markers now resolve into readable inline citations when archive metadata is available, with unresolved tokens and bracket-style citation sentinels stripped as a fallback
-  - Raw `{{file:...}}` placeholders are replaced with a readable unavailable-file label before rendering
-  - Assistant reasoning and grouped tool activity render as compact disclosure blocks to reduce transcript noise
-  - Image attachments render at a fixed visual height without cropping, and consecutive images display inline within the same message bubble
-- **Dynamic sidebar conversation loading**
-  - The sidebar now loads additional conversation pages automatically when you reach the end of the current list
-  - Sidebar ordering, pinned controls, and independent list scrolling continue to work while additional pages are fetched
-- **Sidebar navigation polish and shared tooltip styling**
-  - Navigation, banner, footer utility links, and conversation rows now use the shared tooltip treatment for consistent hover and focus feedback
-  - Sidebar conversation rows reveal richer metadata on hover without relying on native browser `title` tooltips
-  - The sidebar conversation scroller now uses custom scrollbar styling to better match the rest of the shell
 
-### Work in Progress
-- Documentation improvements and polish
+### Fixed
+- Keep embedding coverage visible while new batches refresh the chart.
+- Preserve saved queue progress when upgrading a database that did not previously track job timing.
+- Preserve documented query choices and validation on current FastAPI releases so the Docker API can start.
 
 ## [0.1.0] - 2026-02-12
 
@@ -195,16 +188,12 @@ We use [Semantic Versioning](https://semver.org/):
 
 ### Planned Features (Future Releases)
 
-See GitHub Issues for planned enhancements:
-- [ ] Conversation tagging system
-- [ ] Delete/edit conversations via CLI
-- [ ] CSV and Excel export formats
-- [ ] Web interface with Flask
-- [ ] Docker deployment
-- [ ] Incremental import (only new conversations)
+See GitHub Issues for planned enhancements. This list excludes features that are already shipped in the current local web app and Docker stack.
+
+- [ ] Delete or edit conversations via the CLI
 - [ ] Conversation statistics and charts
-- [ ] Multi-database support
-- [ ] Attachment file export
+- [ ] Multi-database workflows
+- [ ] Attachment file export improvements
 
 ---
 
@@ -227,7 +216,7 @@ chatgpt-archive search "python"
 
 ### Database Schema Changes
 
-None yet - this is the initial release.
+Version 0.2.0 automatically adds storage for local embeddings and upgrades existing local jobs to record timing. Embeddings and completed batches are retained; elapsed time is not retroactively estimated for batches saved before this release.
 
 Future schema changes will be documented here with migration SQL scripts.
 

@@ -129,3 +129,30 @@ class TestAttachmentParsingPerformance:
         assert len(attachments) == 12
         assert cleaned.splitlines()[0] == "[[ATTACHMENT:0]]"
         assert cleaned.splitlines()[-1] == "[[ATTACHMENT:11]]"
+
+@pytest.mark.asyncio
+async def test_source_citations_report_missing_files_and_unusable_links(client, tmp_path):
+    import json
+    from api.services import archive_service
+    from chatgpt_archive.importer import refresh_archive
+
+    source = tmp_path / "source"
+    source.mkdir()
+    record = {
+        "id": "citation-test", "current_node": "one", "mapping": {
+            "one": {"message": {
+                "content": {"parts": ["References"]},
+                "metadata": {"content_references": [
+                    {"type": "file", "file_id": "file_missing", "title": "Local report"},
+                    {"type": "webpage", "url": "javascript:example", "title": "Unsupported link"},
+                ]},
+            }}
+        },
+    }
+    (source / "conversations.json").write_text(json.dumps([record]))
+    refresh_archive(source, archive_service.get_db_path())
+    response = await client.get("/api/conversations/citation-test")
+    citations = response.json()["messages"][0]["citations"]
+    assert [(item["source_type"], item["state"], item["url"]) for item in citations] == [
+        ("file", "missing", None), ("webpage", "unsupported", None),
+    ]
