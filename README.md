@@ -113,6 +113,17 @@ chatgpt-archive export <conversation-id> -f md -o conversation.md
 
 The default database path is `~/.chatgpt-archive/chats.db`. Override it with `CHATGPT_ARCHIVE_DB` or `--db`.
 
+Imports accept ZIP files or extracted folders containing either `conversations.json`
+or consecutive numbered files such as `conversations-000.json`, `conversations-001.json`,
+and so on. All parts are validated before changes are saved; re-importing skips
+existing messages and preserves local tags and favorites.
+Empty conversation placeholders (`{}`) are skipped with a warning; malformed
+nonempty records still fail the import without saving changes.
+
+Keep personal exports outside the repository or under the ignored `exports/`
+directory. Do not extract an archive directly into the repository root, where
+attachments may not match ignore rules.
+
 ## Search Modes
 
 - **Keyword search**: SQLite FTS-based text search

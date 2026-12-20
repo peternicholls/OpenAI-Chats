@@ -1,7 +1,22 @@
-# OpenAI export archive
-6a46cf212e33de2339fe70a219a979b44d35de684e8b961a5e3b73077d3caef5-2026-01-26-08-54-37-28ec05edc89840ebbb963f264ef55875/
-6a46cf212e33de2339fe70a219a979b44d35de684e8b961a5e3b73077d3caef5-2026-01-26-08-54-37-28ec05edc89840ebbb963f264ef55875.zip
-PeterNicholls-ChatGPTArchive-2026-01-26-08-54-37.zip
+# Keep personal exports at the repository root (fixtures live under tests/).
+/exports/
+/*.zip
+/*-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]*/
+/ads.json
+/codex.json
+/conversation_asset_file_names.json
+/conversation_summaries.json
+/conversations.json
+/conversations-[0-9]*.json
+/chat.html
+/export_manifest.json
+/group_chats.json
+/library_files.json
+/message_feedback.json
+/sectioned_conversations.json
+/shared_conversations.json
+/user.json
+/user_settings.json
 
 # macOS
 .DS_Store
@@ -45,10 +60,20 @@ env/
 *.swo
 *~
 
-# Database files
+# Local credentials and database files
+.env
+.env.*
+!.env.example
+encryption.key
+*.pem
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 
 # Test files
 .pytest_cache/
@@ -75,5 +100,3 @@ Ground-truth-from-ChatGPT-archive.md
 web/node_modules/
 web/.next/
 web/out/
-web/.env.local
-api/.env
