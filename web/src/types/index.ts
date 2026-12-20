@@ -405,7 +405,7 @@ export interface ListFilters {
 export interface UserSettings {
     openai_api_key: string;
     default_export_format: ExportFormatCode;
-    theme: "light" | "dark" | "system";
+    theme: "light" | "soft" | "dark" | "system";
     sidebar_open: boolean;
     sidebar_collapsed: boolean;
     embedding_model: string;

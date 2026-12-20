@@ -51,11 +51,12 @@ export function drawChart(
     h: number,
     dark: boolean,
     exporting = false,
+    soft = false,
 ): Hit[] {
     const hits: Hit[] = [];
-    const ink = dark ? "#c3c7ce" : "#52565c";
+    const ink = soft ? "#625f59" : dark ? "#c3c7ce" : "#52565c";
     const grid = dark ? "#ffffff20" : "#00000018";
-    const surface = dark ? "#141518" : "#ffffff";
+    const surface = soft ? "#f4f3f0" : dark ? "#141518" : "#ffffff";
     const font = w < 450 ? 12 : 14;
     const pie = chart.chartType === "pie";
     const horizontal = chart.layout === "vertical";

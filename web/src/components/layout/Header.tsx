@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Check, ChevronDown, Menu, Moon, Sun } from "lucide-react";
+import { Check, ChevronDown, Menu, Moon, Sun, CloudSun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -12,7 +12,7 @@ import { sections, hasChatSidebar } from "./archiveSections";
 
 export function Header() {
     const { setMobileOpen } = useSidebarUi();
-    const { resolvedTheme, setTheme } = useTheme();
+    const { theme, resolvedTheme, setTheme } = useTheme();
     const pathname = usePathname();
     const current = sections.find(([href]) => href === pathname) ?? sections[0];
 
@@ -31,11 +31,21 @@ export function Header() {
                     </svg>
                     ChatGPT Archive
                 </Link>
-                <Button variant="ghost" size="icon" className="ml-auto text-muted-foreground"
-                    onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}>
-                    <Sun className="hidden dark:block" /><Moon className="dark:hidden" />
-                    <span className="sr-only">Toggle light and dark mode</span>
-                </Button>
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="ml-auto text-muted-foreground" aria-label="Choose theme">
+                            {theme === "soft" ? <CloudSun /> : resolvedTheme === "dark" ? <Moon /> : <Sun />}
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        {([["light", "Light"], ["soft", "Soft"], ["dark", "Dark"], ["system", "System"]] as const).map(([value, label]) => (
+                            <DropdownMenuItem key={value} onSelect={() => setTheme(value)}>
+                                <span className="flex-1">{label}</span>
+                                {theme === value && <Check />}
+                            </DropdownMenuItem>
+                        ))}
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </div>
             <nav aria-label="Archive sections" className="flex h-12 items-center border-t bg-(--sidebar-surface) px-3">
                 <DropdownMenu>

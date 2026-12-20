@@ -34,7 +34,7 @@ export function TranscriptMermaid({ source, expanded = false }: { source: string
         const element = frame.current;
         if (!element) return;
         const nonce = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-        const { themeVariables, css } = mermaidTheme(resolvedTheme === "dark");
+        const { themeVariables, css } = mermaidTheme(resolvedTheme === "dark", resolvedTheme === "soft");
         exportImage.current = () => element.contentWindow?.postMessage({ nonce, download: true }, "*");
         function receive(event: MessageEvent) {
             if (event.source !== element?.contentWindow || event.data?.nonce !== nonce) return;

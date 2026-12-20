@@ -73,6 +73,8 @@ export function Chart({
                 w,
                 h,
                 dark ?? document.documentElement.classList.contains("dark"),
+                false,
+                !dark && document.documentElement.classList.contains("soft"),
             );
             setActive(null);
         };

@@ -35,14 +35,14 @@ export function SettingsForm() {
     const longPromptTruncation = draft.long_prompt_truncation ?? data?.long_prompt_truncation ?? true;
 
     const handleThemeChange = (value: string) => {
-        setDraft((current) => ({ ...current, theme: value as "light" | "dark" | "system" }));
+        setDraft((current) => ({ ...current, theme: value as UserSettings["theme"] }));
         setTheme(value);
     };
 
     const handleSaveGeneral = async () => {
         try {
             await updateSettings.mutateAsync({
-                theme: theme as "light" | "dark" | "system",
+                theme: theme as UserSettings["theme"],
                 default_export_format: defaultExportFormat,
                 archive_media_dir: archiveMediaDir,
                 sidebar_collapsed: sidebarCollapsed,
@@ -93,6 +93,7 @@ export function SettingsForm() {
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="light">Light</SelectItem>
+                                    <SelectItem value="soft">Soft</SelectItem>
                                     <SelectItem value="dark">Dark</SelectItem>
                                     <SelectItem value="system">System</SelectItem>
                                 </SelectContent>

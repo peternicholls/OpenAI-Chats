@@ -1,12 +1,14 @@
 // Mermaid injects per-diagram CSS into the SVG. Scope overrides to the sandbox's
 // root SVG and carry them with the diagram when creating a local PNG.
-export function mermaidTheme(dark: boolean) {
-    const ink = dark ? "#e2e8f0" : "#25374b";
-    const line = dark ? "#94a3b8" : "#64748b";
-    const surface = dark ? "#1b1b1b" : "#ffffff";
-    const primary = dark ? "#203845" : "#e5f1f6";
-    const border = dark ? "#639cb6" : "#287c9e";
-    const branches = dark
+export function mermaidTheme(dark: boolean, soft = false) {
+    const ink = soft ? "#292825" : dark ? "#e2e8f0" : "#25374b";
+    const line = soft ? "#706b58" : dark ? "#94a3b8" : "#64748b";
+    const surface = soft ? "#f4f3f0" : dark ? "#1b1b1b" : "#ffffff";
+    const primary = soft ? "#e2dfd6" : dark ? "#203845" : "#e5f1f6";
+    const border = soft ? "#706b58" : dark ? "#639cb6" : "#287c9e";
+    const branches = soft
+        ? [["#e2dfd6", "#706b58"], ["#dce9e2", "#397f79"], ["#eee2cc", "#a08435"], ["#e8dfee", "#8966a0"]]
+        : dark
         ? [
               ["#243c49", "#73b4d0"],
               ["#253d37", "#83bda6"],

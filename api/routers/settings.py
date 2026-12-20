@@ -13,7 +13,7 @@ router = APIRouter(tags=["Settings"])
 class UserSettings(BaseModel):
     """User settings model."""
 
-    theme: str = Field("light", description="UI theme: light, dark, system")
+    theme: str = Field("light", description="UI theme: light, soft, dark, system")
     default_export_format: str = Field("md", description="Default export format")
     openai_api_key: str | None = Field(
         None, description="OpenAI API key for embeddings"
