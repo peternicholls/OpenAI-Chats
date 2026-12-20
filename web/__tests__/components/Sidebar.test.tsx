@@ -2,13 +2,25 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { Sidebar } from '@/components/layout/Sidebar'
 import DateBrowsePage from '@/app/date/page'
+import { createWrapper } from '../utils/test-utils'
 
 let mockPathname = '/date'
 let mockSearchParams = new URLSearchParams()
 
 vi.mock('next/navigation', () => ({
     usePathname: () => mockPathname,
+    useParams: () => ({}),
+    useRouter: () => ({ push: vi.fn() }),
     useSearchParams: () => mockSearchParams,
+}))
+
+vi.mock('@/components/layout/SidebarUiContext', () => ({
+    useSidebarUi: () => ({
+        isCollapsed: false,
+        isMobileOpen: false,
+        setMobileOpen: vi.fn(),
+        toggleCollapsed: vi.fn(),
+    }),
 }))
 
 vi.mock('@/components/tags/TagList', () => ({
@@ -68,7 +80,7 @@ describe('Sidebar', () => {
         mockPathname = '/date'
         mockSearchParams = new URLSearchParams()
 
-        render(<Sidebar />)
+        render(<Sidebar />, { wrapper: createWrapper() })
 
         const dateBrowseLink = screen.getByRole('link', { name: /browse by date/i })
 
@@ -81,7 +93,7 @@ describe('Sidebar', () => {
         mockPathname = '/search'
         mockSearchParams = new URLSearchParams('q=release')
 
-        render(<Sidebar />)
+        render(<Sidebar />, { wrapper: createWrapper() })
 
         const dateBrowseLink = screen.getByRole('link', { name: /browse by date/i })
 

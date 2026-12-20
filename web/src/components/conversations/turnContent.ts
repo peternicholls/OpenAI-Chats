@@ -3,7 +3,7 @@ import type { Message } from "@/types";
 export const LONG_USER_PROMPT_COLLAPSE_THRESHOLD = 500;
 
 export function getMessageRawText(message: Message): string {
-    return message.content ?? "";
+    return message.source_content ?? message.content ?? "";
 }
 
 export function getTurnRawText(messages: Message[]): string {

@@ -2,12 +2,16 @@
 
 import type {
     ArchiveImportProgress,
+    AuxiliaryCorpus,
+    AuxiliaryRecordsPage,
     CalendarPeriodResponse,
     DateBrowseCalendarFilters,
     DateBrowseDayFilters,
     DateBrowseResponse,
     Conversation,
     ConversationDetail,
+    ConversationSource,
+    ConversationSourceNode,
     Message,
     PaginatedResponse,
     SearchResult,
@@ -106,6 +110,47 @@ class APIClient {
         };
     }
 
+    getArchiveRecords(corpus: AuxiliaryCorpus, cursor?: string): Promise<AuxiliaryRecordsPage> {
+        const query = new URLSearchParams({ corpus });
+        if (cursor) query.set("cursor", cursor);
+        return this.request(`/api/archive/records?${query}`);
+    }
+
+    archiveFiles() {
+        return this.request<Record<string, number>>("/api/archive/files");
+    }
+
+    archiveFileUrl(name: string, preview = false) {
+        return this.baseUrl + "/api/archive/file?" + new URLSearchParams({ name, preview: String(preview) });
+    }
+
+    async archiveText(name: string, offset: number, signal: AbortSignal) {
+        const response = await fetch(this.archiveFileUrl(name, true), {
+            // Include up to three continuation bytes for a UTF-8 character split across pages.
+            headers: { Range: `bytes=${offset}-${offset + 65538}` }, signal,
+        });
+        if (!response.ok) throw new Error("Could not read file");
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let start = 0;
+        let end = Math.min(65536, bytes.length);
+        while ((bytes[start] & 0xc0) === 0x80) start++;
+        while ((bytes[end] & 0xc0) === 0x80) end++;
+        return new TextDecoder().decode(bytes.subarray(start, end));
+    }
+
+    codexSessions() {
+        return this.request<import("@/types").CodexSession[]>("/api/archive/codex");
+    }
+
+    archiveStatistics(year: string) {
+        return this.request<import("@/types").ArchiveStatistics>("/api/archive/statistics" +
+            (year ? "?year=" + encodeURIComponent(year) : ""));
+    }
+
+    financeTables() {
+        return this.request<import("@/types").FinanceTable[]>("/api/archive/finance");
+    }
+
     // Conversations
     async listConversations(params: {
         sortBy?: SortField;
@@ -121,6 +166,19 @@ class APIClient {
         if (params.offset) query.set("offset", String(params.offset));
         if (params.tag) query.set("tag", params.tag);
         return this.request(`/api/conversations?${query}`, { signal });
+    }
+
+    getConversationSource(id: string, revision?: string): Promise<ConversationSource> {
+        const query = revision ? "?" + new URLSearchParams({ revision }) : "";
+        return this.request(`/api/conversations/${encodeURIComponent(id)}/source${query}`);
+    }
+
+    async getConversationSourceNode(id: string, revision: string, nodeId: string): Promise<ConversationSourceNode> {
+        const query = new URLSearchParams({ revision });
+        const node = await this.request<ConversationSourceNode>(
+            `/api/conversations/${encodeURIComponent(id)}/source/nodes/${encodeURIComponent(nodeId)}?${query}`
+        );
+        return { ...node, message: node.message ? this.normalizeMessage(node.message) : null };
     }
 
     async getConversation(id: string): Promise<ConversationDetail> {

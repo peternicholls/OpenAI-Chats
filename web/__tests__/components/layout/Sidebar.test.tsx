@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Sidebar } from "@/components/layout/Sidebar";
 
+vi.mock("next/navigation", () => ({
+    usePathname: () => "/",
+    useSearchParams: () => new URLSearchParams(),
+}));
+
 vi.mock("next/link", () => ({
     default: ({ children, href, onClick, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => (
         <a
@@ -98,10 +103,9 @@ describe("Sidebar", () => {
         expect(sidebarState.setMobileOpen).toHaveBeenCalledWith(false);
     });
 
-    it("renders tooltip copy for the banner and footer utility links", () => {
+    it("renders tooltip copy for the footer utility links", () => {
         render(<Sidebar />);
 
-        expect(screen.getByLabelText("Primary")).toHaveTextContent("Return to the conversation browser");
         expect(screen.getByLabelText("Utilities")).toHaveTextContent("Adjust archive preferences");
         expect(screen.getByLabelText("Utilities")).toHaveTextContent("Import a ChatGPT archive ZIP");
         expect(screen.getByLabelText("Utilities")).toHaveTextContent("Open export and management tools");

@@ -104,7 +104,7 @@ describe('useAllConversations', () => {
     it('requests bounded batches beyond the old cutoff and stops at the total', async () => {
         const offsets: number[] = []
         const total = 10001
-        server.use(http.get('http://localhost:8000/api/conversations', ({ request }) => {
+        server.use(http.get('http://localhost/api/conversations', ({ request }) => {
             const params = new URL(request.url).searchParams
             const offset = Number(params.get('offset'))
             const limit = Number(params.get('limit'))
@@ -141,7 +141,7 @@ describe('useAllConversations', () => {
         const pending = new Promise<void>(resolve => { release = resolve })
         let oldSignal: AbortSignal | undefined
         const requests: [string | null, number][] = []
-        server.use(http.get('http://localhost:8000/api/conversations', async ({ request }) => {
+        server.use(http.get('http://localhost/api/conversations', async ({ request }) => {
             const params = new URL(request.url).searchParams
             const tag = params.get('tag')
             const offset = Number(params.get('offset'))

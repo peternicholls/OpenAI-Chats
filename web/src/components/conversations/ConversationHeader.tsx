@@ -2,27 +2,19 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Download, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, List, Download, Star, Trash2 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TagEditor } from "@/components/tags/TagEditor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ConversationDetail } from "@/types";
 
 function formatDate(timestamp: number | null): string {
     if (!timestamp) return "Unknown";
-    return new Date(timestamp * 1000).toLocaleDateString("en-GB", {
+    return new Date(timestamp * 1000).toLocaleString("en-GB", {
         year: "numeric",
         month: "long",
-        day: "numeric",
+        day: "numeric", hour: "2-digit", minute: "2-digit",
     });
-}
-
-function isSameDay(t1: number | null, t2: number | null): boolean {
-    if (!t1 || !t2) return false;
-    const d1 = new Date(t1 * 1000);
-    const d2 = new Date(t2 * 1000);
-    return d1.getFullYear() === d2.getFullYear()
-        && d1.getMonth() === d2.getMonth()
-        && d1.getDate() === d2.getDate();
 }
 
 interface ConversationHeaderProps {
@@ -45,7 +37,7 @@ export function ConversationHeader({
         : conversation.message_count);
 
     return (
-        <header className="mb-8 flex flex-col gap-3">
+        <header className="border-b px-3 py-2 md:px-6 md:py-2.5">
             <div className="flex items-center gap-2">
                 <Tooltip>
                     <TooltipTrigger asChild>
@@ -57,10 +49,10 @@ export function ConversationHeader({
                     </TooltipTrigger>
                     <TooltipContent>Back to conversations</TooltipContent>
                 </Tooltip>
-                <h1 className="text-[17px] font-bold tracking-[-0.015em] leading-[1.3] flex-1 line-clamp-2">
+                <h1 className="min-w-0 break-words text-base md:text-xl font-semibold tracking-[-0.015em] leading-[1.3] flex-1 line-clamp-2">
                     {conversation.title || "[Untitled]"}
                 </h1>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-0.5">
                     {onToggleFavorite && (
                         <Tooltip>
                             <TooltipTrigger asChild>
@@ -93,29 +85,37 @@ export function ConversationHeader({
                             <Trash2 className="h-4 w-4" />
                         </Button>
                     )}
+                    <Popover>
+                        <PopoverTrigger asChild>
+                            <Button variant="ghost" size="icon" aria-label="Conversation details"
+                                className="size-8 data-[state=open]:bg-accent">
+                                <List />
+                            </Button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" sideOffset={12} aria-label="Conversation details"
+                            className="max-h-(--radix-popover-content-available-height) w-80 max-w-[calc(100vw-2rem)] overflow-auto rounded-2xl p-5 shadow-xl">
+                            <h2 className="mb-4 text-sm font-semibold">Conversation details</h2>
+                            <dl className="grid grid-cols-[auto_1fr] items-baseline gap-3 text-sm">
+                                {[
+                                    ["Created", formatDate(conversation.create_time)],
+                                    ["Last updated", formatDate(conversation.update_time)],
+                                    ["Model", conversation.model],
+                                    ["Messages", visibleMessageCount],
+                                    ["Conversation ID", conversation.id],
+                                ].map(([label, value]) => value != null && (
+                                    <div key={label} className="contents">
+                                        <dt className="text-xs text-muted-foreground">{label}</dt>
+                                        <dd className="min-w-0 text-right wrap-anywhere">{value}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                            <div className="mt-5 border-t pt-4">
+                                <TagEditor conversationId={conversation.id} tags={conversation.tags} />
+                            </div>
+                        </PopoverContent>
+                    </Popover>
                 </div>
             </div>
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-muted-foreground">
-                <span>{formatDate(conversation.create_time)}</span>
-                {conversation.update_time && !isSameDay(conversation.create_time, conversation.update_time) && (
-                    <>
-                        <span aria-hidden>·</span>
-                        <span className="italic text-muted-foreground/70">Updated {formatDate(conversation.update_time)}</span>
-                    </>
-                )}
-                <span aria-hidden>·</span>
-                <span>{visibleMessageCount} messages</span>
-                {conversation.model && (
-                    <>
-                        <span aria-hidden>·</span>
-                        <span>{conversation.model}</span>
-                    </>
-                )}
-            </div>
-            <TagEditor
-                conversationId={conversation.id}
-                tags={conversation.tags}
-            />
         </header>
     );
 }

@@ -60,10 +60,11 @@ export default function RootLayout({
             >
               Skip to main content
             </a>
-            <div className="flex h-screen overflow-hidden">
+            <div className="flex h-dvh flex-col overflow-hidden">
+              <Header />
+              <div className="flex min-h-0 flex-1">
               <Suspense fallback={null}><Sidebar /></Suspense>
               <div className="flex flex-1 flex-col overflow-hidden">
-                <Header />
                 <main
                   id="main-content"
                   tabIndex={-1}
@@ -72,6 +73,7 @@ export default function RootLayout({
                   {children}
                 </main>
               </div>
+            </div>
             </div>
           </SidebarUiProvider>
         </Providers>

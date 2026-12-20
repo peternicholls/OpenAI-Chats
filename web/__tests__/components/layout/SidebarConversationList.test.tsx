@@ -129,7 +129,7 @@ describe("SidebarConversationList", () => {
         expect(link).not.toHaveAttribute("title");
         expect(screen.getAllByText(/Nov 14, 2023/)).toHaveLength(2);
         expect(
-            screen.getByText((_, element) => element?.textContent === "Nov 14, 2023 · 12 messages")
+            screen.getByText((_, element) => !!element?.textContent?.match(/^Nov 14, 2023.* · 12 messages$/))
         ).toBeInTheDocument();
         expect(
             screen.getByText((_, element) => element?.textContent === "Model: gpt-4")

@@ -29,6 +29,7 @@ export function ImportProgress({
   const hasProcessingProgress = !hasError && progress && progress.status !== "idle";
   const delta = progress?.status === "complete" ? progress.delta : undefined;
   const message = uploadError || progress?.message;
+  const fidelity = progress?.status === "complete" ? progress.fidelity : null;
 
   if (!hasUploadProgress && !hasProcessingProgress && !hasError) {
     return null;
@@ -71,7 +72,7 @@ export function ImportProgress({
               />
             </div>
             <div className="text-sm">
-              {progress.current} / {progress.total} ({formatPercent(progress.percent)})
+              {progress.phase === "members" ? "Export members " : ""}{progress.current} / {progress.total} ({formatPercent(progress.percent)})
             </div>
           </div>
         ) : null}
@@ -84,6 +85,17 @@ export function ImportProgress({
             <dt>Messages added</dt><dd>{delta.messages_added}</dd>
           </dl>
         ) : null}
+
+        {fidelity && (
+          <dl className="grid grid-cols-2 gap-x-4 text-sm">
+            <dt>Export members</dt><dd>{fidelity.members}</dd>
+            <dt>New source revisions</dt><dd>{fidelity.revisions_added}</dd>
+            <dt>Conflicting source revisions</dt><dd>{fidelity.conflicting_revisions}</dd>
+            <dt>Quarantined members</dt><dd>{fidelity.quarantined}</dd>
+            <dt>Unsupported members preserved</dt><dd>{fidelity.unsupported}</dd>
+            <dt>Indexed auxiliary records</dt><dd>{fidelity.auxiliary_records ?? 0}</dd>
+          </dl>
+        )}
 
         {hasError ? (
           <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 space-y-3">

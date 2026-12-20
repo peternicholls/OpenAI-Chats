@@ -10,11 +10,7 @@ vi.mock("next/link", () => ({
     ),
 }));
 
-vi.mock("@/components/ui/tooltip", () => ({
-    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
+vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
 const sidebarState = {
     setMobileOpen: vi.fn(),
@@ -25,10 +21,11 @@ vi.mock("@/components/layout/SidebarUiContext", () => ({
 }));
 
 describe("Header", () => {
-    it("renders tooltip copy for the mobile banner link", () => {
+    it("offers archive navigation and theme switching", () => {
         render(<Header />);
 
-        expect(screen.getByRole("banner")).toHaveTextContent("Return to the conversation browser");
+        expect(screen.getByRole("button", { name: "ChatGPT" })).toBeVisible();
+        expect(screen.getByRole("button", { name: /Toggle light/ })).toBeVisible();
         expect(screen.getByRole("link", { name: "ChatGPT Archive" })).toHaveAttribute("href", "/");
     });
 });

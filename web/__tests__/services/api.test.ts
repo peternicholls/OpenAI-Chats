@@ -31,7 +31,7 @@ describe('API Client', () => {
             [500, { detail: [], message: 'Server error' }, 'Server error'],
             [502, null, 'API error: 502'],
         ])('formats HTTP %i error details', async (status, body, message) => {
-            server.use(http.get('http://localhost:8000/api/conversations', () =>
+            server.use(http.get('http://localhost/api/conversations', () =>
                 HttpResponse.json(body, { status })
             ))
 
@@ -102,7 +102,7 @@ describe('API Client', () => {
 
         it('should map date sort fields into the search request body', async () => {
             server.use(
-                http.post('http://localhost:8000/api/search', async ({ request }) => {
+                http.post('http://localhost/api/search', async ({ request }) => {
                     const body = await request.json() as Record<string, unknown>
                     expect(body.sort_by).toBe('updated_date')
                     expect(body.order).toBe('asc')

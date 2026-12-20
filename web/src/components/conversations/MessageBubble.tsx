@@ -1,18 +1,23 @@
 "use client";
 
+import { CitationList } from "./CitationList";
+import { TranscriptAttachment } from "./TranscriptAttachment";
+
+import { TranscriptFigure } from "./TranscriptFigure";
+import { TranscriptGallery } from "./TranscriptGallery";
+import { TranscriptWritingBlock } from "./TranscriptWritingBlock";
+import { TranscriptWidget } from "./TranscriptWidget";
+import { TranscriptLayout } from "./TranscriptLayout";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { TranscriptChart } from "./TranscriptChart";
 import type { Message, RenderSegment } from "@/types";
 
-import { Bot, Terminal, User } from "lucide-react";
 
-import { AttachmentAudio } from "@/components/conversations/AttachmentAudio";
-import { AttachmentFile } from "@/components/conversations/AttachmentFile";
-import { AttachmentImage } from "@/components/conversations/AttachmentImage";
 import { FallbackBlock } from "@/components/conversations/FallbackBlock";
 import { MarkdownRenderer } from "@/components/conversations/MarkdownRenderer";
 import { ThinkingBlock } from "@/components/conversations/ThinkingBlock";
-import { TurnActions } from "@/components/conversations/TurnActions";
+import { TranscriptTurn } from "./TranscriptTurn";
 import {
     getCollapsedUserPromptText,
     getMessageRawText,
@@ -20,41 +25,6 @@ import {
 } from "@/components/conversations/turnContent";
 
 const ATTACHMENT_TOKEN_RE = /\[\[ATTACHMENT:(\d+)\]\]/g;
-
-function formatTime(timestamp: number | null): string {
-    if (!timestamp) return "";
-    return new Date(timestamp * 1000).toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-    });
-}
-
-const roleIcons = {
-    user: User,
-    assistant: Bot,
-    system: Terminal,
-    tool: Terminal,
-};
-const roleLabels = {
-    user: "You",
-    assistant: "Assistant",
-    system: "System",
-    tool: "Tool",
-};
-
-const roleBubbleColors = {
-    user: "bg-blue-50 dark:bg-blue-950/20",
-    assistant: "bg-gray-50 dark:bg-gray-900/20",
-    system: "bg-yellow-50/60 dark:bg-yellow-950/10",
-    tool: "bg-violet-50/60 dark:bg-violet-950/10",
-};
-
-const roleIconColors = {
-    user: "bg-blue-200 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300",
-    assistant: "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300",
-    system: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
-    tool: "bg-violet-100 text-violet-700 dark:bg-violet-900/40 dark:text-violet-300",
-};
 
 const plainTextBodyClassName = "whitespace-pre-wrap wrap-break-word text-[14px] leading-[1.55] text-foreground";
 
@@ -64,13 +34,7 @@ function renderAttachment(message: Message, index: number): ReactNode {
         return null;
     }
 
-    if (attachment.type === "image") {
-        return <AttachmentImage attachment={attachment} />;
-    }
-    if (attachment.type === "audio") {
-        return <AttachmentAudio attachment={attachment} />;
-    }
-    return <AttachmentFile attachment={attachment} />;
+    return <TranscriptAttachment attachment={attachment} />;
 }
 
 type RenderedPart =
@@ -198,6 +162,34 @@ function renderLegacyContent(message: Message, textOverride?: string | null): Re
 }
 
 function renderSegmentPart(message: Message, segment: RenderSegment, index: number): RenderedPart {
+    if (segment.kind === "gallery") {
+        const key = `segment-gallery-${index}`;
+        const node = <TranscriptGallery key={key} segment={segment} />;
+        return {kind:"node",key,node};
+    }
+    if (segment.kind === "writing") {
+        const key = `segment-writing-${index}`;
+        return { kind: "node", key, node: <TranscriptWritingBlock key={key} text={segment.text} /> };
+    }
+    if (segment.kind === "usage-filter" || segment.kind === "scenario" || segment.kind === "locations" || segment.kind === "checklist") {
+        const key = `widget-${index}-${segment.title}`;
+        const node = <TranscriptWidget key={key} segment={segment} />;
+        return { kind: "node", key, node };
+    }
+    if (segment.kind === "layout") {
+        const key = `segment-layout-${index}`;
+        return { kind: "node", key, node: <TranscriptLayout key={key} node={segment.node} /> };
+    }
+    if (segment.kind === "figure") {
+        const key = `segment-figure-${index}`;
+        return { kind: "node", key, node: <TranscriptFigure key={key} figure={segment} /> };
+    }
+
+    if (segment.kind === "chart") {
+        const key = `segment-chart-${index}`;
+        return { kind: "node", key, node: <TranscriptChart key={key} chart={segment.chart} /> };
+    }
+
     if (segment.kind === "thinking") {
         // ThinkingBlocks are only meaningful on assistant turns; guard against
         // backend-emitted thinking segments leaking onto user/system messages.
@@ -206,7 +198,7 @@ function renderSegmentPart(message: Message, segment: RenderSegment, index: numb
             key: `segment-thinking-${index}`,
             node: message.role !== "assistant"
                 ? null
-                : <ThinkingBlock key={`segment-thinking-${index}`} activityType={segment.activity_type} />,
+                : <ThinkingBlock key={`segment-thinking-${index}`} activityType={segment.activity_type} summary={segment.text} />,
         };
     }
 
@@ -271,10 +263,6 @@ export function MessageBubble({
     message: Message;
     enableLongPromptTruncation?: boolean;
 }) {
-    const Icon = roleIcons[message.role] || Terminal;
-    const iconColor = roleIconColors[message.role] || roleIconColors.system;
-    const label = roleLabels[message.role] || message.role;
-    const bubbleColor = roleBubbleColors[message.role] || roleBubbleColors.assistant;
     const rawTurnText = getMessageRawText(message);
     // Allow truncation for user messages with no attachments, whether they have
     // segments or not — real messages always carry a single markdown segment.
@@ -286,7 +274,7 @@ export function MessageBubble({
         isTextOnlyUserMessage &&
         shouldCollapseLongUserPrompt(message, enableLongPromptTruncation);
     const [isExpanded, setIsExpanded] = useState(false);
-    const displayText = getCollapsedUserPromptText(rawTurnText);
+    const displayText = getCollapsedUserPromptText(message.content ?? "");
     const renderedBody =
         collapsibleLongPrompt && !isExpanded ? (
             <div className={plainTextBodyClassName}>{displayText}</div>
@@ -295,45 +283,22 @@ export function MessageBubble({
         );
 
     return (
-        <div
-            className={`flex gap-3 rounded-lg p-3 ${bubbleColor}`}
-            data-testid="message"
-        >
-            <div className="mt-0.5 shrink-0">
-                <div className={`flex h-7 w-7 items-center justify-center rounded-full ${iconColor}`}>
-                    <Icon className="h-3.5 w-3.5" />
-                </div>
+        <TranscriptTurn role={message.role} timestamp={message.create_time} text={rawTurnText}>
+            <div className="space-y-3">
+                {renderedBody}
+                <CitationList citations={message.citations} />
             </div>
-            <div className="min-w-0 flex-1">
-                <div className="mb-2 flex items-baseline gap-2">
-                    <span className="text-sm font-semibold text-foreground">{label}</span>
-                    {message.create_time && (
-                        <time
-                            className="text-xs text-muted-foreground/70"
-                            dateTime={new Date(message.create_time * 1000).toISOString()}
-                        >
-                            {formatTime(message.create_time)}
-                        </time>
-                    )}
+            {collapsibleLongPrompt && (
+                <div className="mt-3">
+                    <button
+                        type="button"
+                        className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                        onClick={() => setIsExpanded((current) => !current)}
+                    >
+                        {isExpanded ? "Show less" : "Read more"}
+                    </button>
                 </div>
-                <div className="space-y-3">
-                    {renderedBody}
-                </div>
-                {collapsibleLongPrompt && (
-                    <div className="mt-3">
-                        <button
-                            type="button"
-                            className="text-sm font-medium text-primary underline-offset-4 hover:underline"
-                            onClick={() => setIsExpanded((current) => !current)}
-                        >
-                            {isExpanded ? "Show less" : "Read more"}
-                        </button>
-                    </div>
-                )}
-                <div className="mt-3 flex justify-end">
-                    <TurnActions text={rawTurnText} />
-                </div>
-            </div>
-        </div>
+            )}
+        </TranscriptTurn>
     );
 }

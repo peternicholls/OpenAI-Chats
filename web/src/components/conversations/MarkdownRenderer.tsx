@@ -1,14 +1,23 @@
+import { remarkTranscriptBadges } from "./transcriptBadges";
+import { remarkTranscriptIcons, TranscriptInlineIcon } from "./transcriptInlineIcons";
+import styles from "./TranscriptProse.module.css";
+import { TranscriptMermaid } from "./TranscriptMermaid";
 import ReactMarkdown from "react-markdown";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import type { Node, Parent } from "mdast";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { Prism as SyntaxHighlighter, PrismLight as AssemblyHighlighter } from "react-syntax-highlighter";
+import { assemblySyntax, highlightLanguage } from "./assemblySyntax";
 import { oneDark } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useState, useCallback, useRef, Fragment, type ReactNode, type CSSProperties } from "react";
 import { Check, Copy } from "lucide-react";
 
 type SyntaxStylesheet = Record<string, CSSProperties>;
+
+AssemblyHighlighter.registerLanguage("archiveassembly", assemblySyntax);
 
 /**
  * Strip PUA citation tokens injected by ChatGPT's retrieval system.
@@ -34,16 +43,43 @@ const FILE_PLACEHOLDER_RE = /\{\{file:[A-Za-z0-9_-]+\}\}/g;
  * Must run before remark-math sees the text.
  */
 function preprocess(text: string): string {
-    let result = text.replace(CITATION_RE, "");
-    result = result.replace(BRACKET_CITATION_RE, "");
-    result = result.replace(FILE_PLACEHOLDER_RE, "[Referenced file (unavailable)]");
+    const protectedSpans: [number, number][] = [];
+    function visit(node: Node) {
+        if (node.type === "code" || node.type === "inlineCode") {
+            const start = node.position?.start.offset;
+            const end = node.position?.end.offset;
+            if (start !== undefined && end !== undefined) protectedSpans.push([start, end]);
+            return;
+        }
+        (node as Partial<Parent>).children?.forEach(visit);
+    }
+    visit(fromMarkdown(text));
 
-    // Display math: \[...\] → $$...$$
-    result = result.replace(/\\\[([\s\S]*?)\\\]/g, (_match, inner) => `$$${inner}$$`);
-    // Inline math: \(...\) → $...$
-    result = result.replace(/\\\(([\s\S]*?)\\\)/g, (_match, inner) => `$${inner}$`);
+    let cursor = 0;
+    const output: string[] = [];
+    for (const [start, end] of [...protectedSpans, [text.length, text.length]]) {
+        output.push(text.slice(cursor, start)
+            .replace(CITATION_RE, "[Reference unavailable]")
+            .replace(BRACKET_CITATION_RE, "[Reference unavailable]")
+            .replace(FILE_PLACEHOLDER_RE, "[Referenced file (unavailable)]")
+            .replace(/\\\[([\s\S]*?)\\\]/g, (_match, inner) => `$$${inner}$$`)
+            .replace(/\\\(([\s\S]*?)\\\)/g, (_match, inner) => `$${inner}$`));
+        output.push(text.slice(start, end));
+        cursor = end;
+    }
+    return output.join("");
+}
 
-    return result;
+function safeMarkdownUrl(url: string, key: string): string {
+    if (/[\s\\]/.test(url)) return "";
+    if (key === "src") return url.startsWith("/api/media/") ? url : "";
+    if (/^(?:\/(?!\/)|#)/.test(url)) return url;
+    try {
+        const parsed = new URL(url);
+        return parsed.protocol === "https:" || parsed.protocol === "http:" ? url : "";
+    } catch {
+        return "";
+    }
 }
 
 function getCodeLanguage(children: ReactNode): string | null {
@@ -52,7 +88,7 @@ function getCodeLanguage(children: ReactNode): string | null {
     }
 
     const codeClass = (children as { props: { className?: string } }).props.className;
-    return codeClass?.match(/language-(\w+)/)?.[1] ?? null;
+    return codeClass?.match(/language-([\w+-]+)/)?.[1] ?? null;
 }
 
 function stripTrailingCodeFenceNewline(text: string): string {
@@ -119,7 +155,7 @@ function TableBlock({ children }: { children: ReactNode }) {
             <button
                 type="button"
                 onClick={handleCopy}
-                className="absolute right-1 top-1 flex items-center gap-1 rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-widest text-muted-foreground opacity-0 transition-opacity group-hover/table:opacity-100 hover:text-foreground"
+                className="absolute right-1 top-1 flex items-center gap-1 rounded px-1.5 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-widest text-muted-foreground opacity-0 transition-opacity group-hover/table:opacity-100 focus-visible:opacity-100 hover:text-foreground"
                 aria-label={copied ? "Copied" : "Copy table"}
             >
                 {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -160,23 +196,41 @@ function renderTokens(
     });
 }
 
-export function MarkdownRenderer({ text }: { text: string }) {
+export function MarkdownRenderer({ text, layout = false }: { text: string; layout?: boolean }) {
     const processed = preprocess(text);
 
     return (
-        <div className="space-y-2 text-[14px] leading-[1.55] text-foreground" data-testid="markdown-renderer">
+        <div
+            className={layout
+                ? "space-y-2 text-[14px] leading-[1.55] text-foreground"
+                : `${styles.prose} space-y-3 text-foreground`}
+            data-testid="markdown-renderer"
+        >
             <ReactMarkdown
-                remarkPlugins={[remarkGfm, remarkBreaks, remarkMath]}
+                remarkPlugins={[remarkGfm, remarkBreaks, remarkMath, remarkTranscriptBadges, remarkTranscriptIcons]}
                 rehypePlugins={[[rehypeKatex, { throwOnError: false, errorColor: "var(--color-muted-foreground)" }]]}
+                urlTransform={safeMarkdownUrl}
                 components={{
+                    span: ({ node, children, ...props }) => {
+                        const fields = node?.properties;
+                        const name = fields?.["data-icon-name"] ?? fields?.dataIconName;
+                        if (typeof name === "string") {
+                            const color = fields?.["data-icon-color"] ?? fields?.dataIconColor;
+                            const size = fields?.["data-icon-size"] ?? fields?.dataIconSize;
+                            return <TranscriptInlineIcon name={name}
+                                color={typeof color === "string" ? color : undefined}
+                                size={typeof size === "string" ? size : undefined} />;
+                        }
+                        return <span {...props}>{children}</span>;
+                    },
                     h1: ({ children }) => (
-                        <h1 className="text-[17px] font-semibold leading-tight tracking-tight text-foreground">{children}</h1>
+                        <h1 className={layout ? "text-[17px] font-semibold leading-tight tracking-tight text-foreground" : undefined}>{children}</h1>
                     ),
                     h2: ({ children }) => (
-                        <h2 className="text-[15px] font-semibold leading-tight tracking-tight text-foreground">{children}</h2>
+                        <h2 className={layout ? "text-[15px] font-semibold leading-tight tracking-tight text-foreground" : undefined}>{children}</h2>
                     ),
                     h3: ({ children }) => (
-                        <h3 className="text-[14px] font-semibold leading-tight tracking-tight text-foreground">{children}</h3>
+                        <h3 className={layout ? "text-[14px] font-semibold leading-tight tracking-tight text-foreground" : undefined}>{children}</h3>
                     ),
                     p: ({ children }) => <p className="whitespace-pre-wrap">{children}</p>,
                     ul: ({ children }) => <ul className="list-disc space-y-1.5 pl-4.5">{children}</ul>,
@@ -187,7 +241,10 @@ export function MarkdownRenderer({ text }: { text: string }) {
                             {children}
                         </blockquote>
                     ),
-                    a: ({ children, href }) => (
+                    img: ({ src, alt }) => !layout && typeof src === "string" && src
+                        ? <img src={src} alt={alt ?? ""} className="h-auto max-w-full" />
+                        : <span>{alt || "Image unavailable"}</span>,
+                    a: ({ children, href }) => href ? (
                         <a
                             className="font-medium text-sky-700 underline decoration-sky-300 underline-offset-2 hover:text-sky-800 dark:text-sky-300 dark:decoration-sky-700 dark:hover:text-sky-200"
                             href={href}
@@ -196,15 +253,15 @@ export function MarkdownRenderer({ text }: { text: string }) {
                         >
                             {children}
                         </a>
-                    ),
+                    ) : <span>{children}</span>,
                     table: ({ children }) => <TableBlock>{children}</TableBlock>,
-                    th: ({ children }) => (
-                        <th className="border-b-2 border-border px-3 py-2 text-left text-xs font-semibold text-foreground">
+                    th: ({ children, style }) => (
+                        <th scope="col" style={style} className="border-b-2 border-border px-3 py-2 text-left text-xs font-semibold text-foreground">
                             {children}
                         </th>
                     ),
-                    td: ({ children }) => (
-                        <td className="border-b border-border/80 px-3 py-2.5 text-foreground">
+                    td: ({ children, style }) => (
+                        <td style={style} className="border-b border-border/80 px-3 py-2.5 text-foreground">
                             {children}
                         </td>
                     ),
@@ -214,8 +271,13 @@ export function MarkdownRenderer({ text }: { text: string }) {
                     pre: ({ children }) => {
                         const codeText = extractTextContent(children);
                         const language = getCodeLanguage(children) ?? "text";
+                        const highlightingLanguage = highlightLanguage(language);
+                        const CodeHighlighter = highlightingLanguage === "archiveassembly"
+                            ? AssemblyHighlighter
+                            : SyntaxHighlighter;
                         const codeForHighlighter = stripTrailingCodeFenceNewline(codeText);
 
+                        if (language === "mermaid") return <TranscriptMermaid source={codeForHighlighter} />;
                         return (
                             <div className="group relative mt-4 overflow-hidden rounded-lg bg-slate-950" data-testid="code-block">
                                 <div className="flex items-center justify-between bg-slate-800 px-3.5 pb-1 pt-2">
@@ -224,8 +286,8 @@ export function MarkdownRenderer({ text }: { text: string }) {
                                     </span>
                                     <CopyButton text={codeText} />
                                 </div>
-                                <SyntaxHighlighter
-                                    language={language}
+                                <CodeHighlighter
+                                    language={highlightingLanguage}
                                     style={oneDark}
                                     PreTag="div"
                                     showLineNumbers={false}
@@ -288,7 +350,7 @@ export function MarkdownRenderer({ text }: { text: string }) {
                                     }}
                                 >
                                     {codeForHighlighter}
-                                </SyntaxHighlighter>
+                                </CodeHighlighter>
                             </div>
                         );
                     },

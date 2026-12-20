@@ -1,0 +1,438 @@
+{
+  "description": "Synthetic proposed display cases; no source schema guarantee.",
+  "cases": [
+    {
+      "id": "prose",
+      "text": "## Summary\n\nFirst paragraph.\nSecond line.",
+      "expect": "Heading, paragraph and line break"
+    },
+    {
+      "id": "lists",
+      "text": "1. First\n   - Nested\n2. Second",
+      "expect": "Ordered list with nested bullet"
+    },
+    {
+      "id": "table",
+      "text": "| A | B |\n| --- | ---: |\n| One | 2 |",
+      "expect": "Semantic table"
+    },
+    {
+      "id": "code",
+      "text": "```python\nprint('hello')\n```",
+      "expect": "Highlighted inert code with copy"
+    },
+    {
+      "id": "math",
+      "text": "Inline \\(x^2\\) and display \\[x+1\\].",
+      "expect": "Inline and display math"
+    },
+    {
+      "id": "link",
+      "text": "[Example](https://example.com) [unsafe](javascript:alert(1))",
+      "expect": "Safe link; unsafe target inert"
+    },
+    {
+      "id": "citation",
+      "text": "Claim citeturn1search2",
+      "expect": "Source link when metadata matches; otherwise unavailable",
+      "metadata": {
+        "content_references": [
+          {
+            "matched_text": "citeturn1search2",
+            "alt": "[Example](https://example.com)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "media",
+      "text": "![Diagram](https://example.com/image.png)\n{{file:example123}}",
+      "expect": "Alt text or local resolved asset; file unavailable label"
+    },
+    {
+      "id": "layout",
+      "text": "<card gap=\"small\">\n<grid columns={2}>\n<caption>Alpha</caption>\n<caption>Beta</caption>\n</grid>\n</card>",
+      "expect": "Ordered captions; optional responsive layout for validated literal count"
+    },
+    {
+      "id": "cite-tag",
+      "text": "<Cite refs=\"source1\" />",
+      "expect": "Resolve only with matching metadata; otherwise unresolved reference"
+    },
+    {
+      "id": "unknown",
+      "text": "<mystery onclick=\"alert(1)\">Visible</mystery>",
+      "expect": "Inert readable text"
+    },
+    {
+      "id": "malformed",
+      "text": "<card><grid columns={evil()}>Text\n\nAfter",
+      "expect": "Readable literal fallback; following prose survives"
+    },
+    {
+      "id": "mixed",
+      "text": "Before\n\n<caption>Label</caption>\n\n```\n<card>literal</card>\n```\n\nAfter",
+      "expect": "Preserve order and fenced literal"
+    },
+    {
+      "id": "structured",
+      "text": "{\"content_type\":\"image_asset_pointer\",\"asset_pointer\":\"asset://missing\"}",
+      "expect": "Unsupported asset notice"
+    },
+    {
+      "id": "turns",
+      "text": "",
+      "expect": "Collapsed activity followed by final text",
+      "messages": [
+        {
+          "id": "m1",
+          "role": "assistant",
+          "content_type": "thoughts"
+        },
+        {
+          "id": "m2",
+          "role": "tool",
+          "content_type": "execution_output"
+        },
+        {
+          "id": "m3",
+          "role": "assistant",
+          "content_type": "text",
+          "content": "Done"
+        }
+      ]
+    },
+    {
+      "id": "incremental",
+      "text": "Claim citeturn1search2",
+      "expect": "Reimport skips the existing message without duplicating it; reviewed backfill can fill missing metadata.",
+      "metadata": {
+        "content_references": [
+          {
+            "matched_text": "citeturn1search2",
+            "alt": "[Example](https://example.com)"
+          }
+        ]
+      }
+    },
+    {
+      "id": "chart-bar",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>",
+      "expect": "West 31 and East 57 in a bar chart",
+      "segments": [
+        "chart"
+      ],
+      "chart": {
+        "chartType": "bar",
+        "xKey": "group",
+        "series": [
+          {
+            "dataKey": "score",
+            "label": "Score",
+            "valueSuffix": "%"
+          }
+        ],
+        "data": [
+          {
+            "group": "West",
+            "score": 31
+          },
+          {
+            "group": "East",
+            "score": 57
+          }
+        ]
+      }
+    },
+    {
+      "id": "chart-line",
+      "text": "<Chart content={{\"chartType\":\"line\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}],\"yAxisMin\":0,\"yAxisMax\":100}}/>",
+      "expect": "Line through 31 and 57, using bounds 0 to 100",
+      "segments": [
+        "chart"
+      ],
+      "chart": {
+        "chartType": "line",
+        "xKey": "group",
+        "series": [
+          {
+            "dataKey": "score",
+            "label": "Score",
+            "valueSuffix": "%"
+          }
+        ],
+        "data": [
+          {
+            "group": "West",
+            "score": 31
+          },
+          {
+            "group": "East",
+            "score": 57
+          }
+        ],
+        "yAxisMin": 0,
+        "yAxisMax": 100
+      }
+    },
+    {
+      "id": "chart-scatter",
+      "text": "<Chart content={{\"chartType\":\"scatter\",\"xKey\":\"sample\",\"xAxisLabel\":\"Sample\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"sample\":1,\"score\":31},{\"sample\":4,\"score\":57}]}}/>",
+      "expect": "Points at (1, 31) and (4, 57)",
+      "segments": [
+        "chart"
+      ],
+      "chart": {
+        "chartType": "scatter",
+        "xKey": "sample",
+        "xAxisLabel": "Sample",
+        "series": [
+          {
+            "dataKey": "score",
+            "label": "Score",
+            "valueSuffix": "%"
+          }
+        ],
+        "data": [
+          {
+            "sample": 1,
+            "score": 31
+          },
+          {
+            "sample": 4,
+            "score": 57
+          }
+        ]
+      }
+    },
+    {
+      "id": "chart-pie",
+      "text": "<Chart content={{\"chartType\":\"pie\",\"nameKey\":\"group\",\"valueKey\":\"score\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>",
+      "expect": "Slices with values 31 and 57",
+      "segments": [
+        "chart"
+      ],
+      "chart": {
+        "chartType": "pie",
+        "nameKey": "group",
+        "valueKey": "score",
+        "series": [
+          {
+            "dataKey": "score",
+            "label": "Score",
+            "valueSuffix": "%"
+          }
+        ],
+        "data": [
+          {
+            "group": "West",
+            "score": 31
+          },
+          {
+            "group": "East",
+            "score": 57
+          }
+        ]
+      }
+    },
+    {
+      "id": "chart-grouped",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"},{\"dataKey\":\"target\",\"label\":\"Target\"}],\"data\":[{\"group\":\"West\",\"score\":31,\"target\":48},{\"group\":\"East\",\"score\":57,\"target\":48}]}}/>",
+      "expect": "Two series with scores 31 and 57 and targets of 48",
+      "segments": [
+        "chart"
+      ],
+      "chart": {
+        "chartType": "bar",
+        "xKey": "group",
+        "series": [
+          {
+            "dataKey": "score",
+            "label": "Score",
+            "valueSuffix": "%"
+          },
+          {
+            "dataKey": "target",
+            "label": "Target"
+          }
+        ],
+        "data": [
+          {
+            "group": "West",
+            "score": 31,
+            "target": 48
+          },
+          {
+            "group": "East",
+            "score": 57,
+            "target": 48
+          }
+        ]
+      }
+    },
+    {
+      "id": "chart-horizontal",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}],\"layout\":\"vertical\"}}/>",
+      "expect": "Horizontal bars in source order",
+      "segments": [
+        "chart"
+      ],
+      "chart": {
+        "chartType": "bar",
+        "xKey": "group",
+        "series": [
+          {
+            "dataKey": "score",
+            "label": "Score",
+            "valueSuffix": "%"
+          }
+        ],
+        "data": [
+          {
+            "group": "West",
+            "score": 31
+          },
+          {
+            "group": "East",
+            "score": 57
+          }
+        ],
+        "layout": "vertical"
+      }
+    },
+    {
+      "id": "chart-band",
+      "text": "<Chart content={{\"chartType\":\"line\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\",\"band\":{\"lowerKey\":\"lower\",\"upperKey\":\"upper\"}}],\"data\":[{\"group\":\"West\",\"score\":31,\"lower\":29,\"upper\":33},{\"group\":\"East\",\"score\":57,\"lower\":55,\"upper\":59}],\"yAxisMin\":0,\"yAxisMax\":100}}/>",
+      "expect": "Line with intervals 29–33 and 55–59",
+      "segments": [
+        "chart"
+      ],
+      "chart": {
+        "chartType": "line",
+        "xKey": "group",
+        "series": [
+          {
+            "dataKey": "score",
+            "label": "Score",
+            "valueSuffix": "%",
+            "band": {
+              "lowerKey": "lower",
+              "upperKey": "upper"
+            }
+          }
+        ],
+        "data": [
+          {
+            "group": "West",
+            "score": 31,
+            "lower": 29,
+            "upper": 33
+          },
+          {
+            "group": "East",
+            "score": 57,
+            "lower": 55,
+            "upper": 59
+          }
+        ],
+        "yAxisMin": 0,
+        "yAxisMax": 100
+      }
+    },
+    {
+      "id": "chart-malformed",
+      "text": "<Chart content={{\"chartType\":bad()}}/>",
+      "expect": "JavaScript expression produces an inspectable text fallback",
+      "segments": [
+        "fallback"
+      ]
+    },
+    {
+      "id": "chart-duplicate",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>",
+      "expect": "Duplicate JSON field produces an inspectable text fallback",
+      "segments": [
+        "fallback"
+      ]
+    },
+    {
+      "id": "chart-unexpected",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}],\"onClick\":\"handler\"}}/>",
+      "expect": "Unexpected property produces an inspectable text fallback",
+      "segments": [
+        "fallback"
+      ]
+    },
+    {
+      "id": "chart-nonfinite",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":1e310},{\"group\":\"East\",\"score\":57}]}}/>",
+      "expect": "Nonfinite value produces an inspectable text fallback",
+      "segments": [
+        "fallback"
+      ]
+    },
+    {
+      "id": "chart-bounds",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}],\"yAxisMin\":100,\"yAxisMax\":0}}/>",
+      "expect": "Inverted bounds produces an inspectable text fallback",
+      "segments": [
+        "fallback"
+      ]
+    },
+    {
+      "id": "chart-size",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>",
+      "repeat": {
+        "find": "{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}",
+        "count": 101,
+        "separator": ","
+      },
+      "expect": "More than 200 rows produces an inspectable text fallback",
+      "segments": [
+        "fallback"
+      ]
+    },
+    {
+      "id": "chart-length",
+      "text": "<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>",
+      "repeat": {
+        "find": "West",
+        "count": 32768
+      },
+      "expect": "Declaration exceeds 32,768 characters produces an inspectable text fallback",
+      "segments": [
+        "fallback"
+      ]
+    },
+    {
+      "id": "chart-code",
+      "text": "Intro\n\n~~~jsx\n<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>\n~~~\n\n`<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>`",
+      "expect": "Both declarations appear as literal code",
+      "segments": [
+        "markdown"
+      ]
+    },
+    {
+      "id": "chart-attachment",
+      "text": "Before\n<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>\n[[ATTACHMENT:0]]\nAfter",
+      "expect": "Chart, attachment and subsequent prose stay in source order",
+      "segments": [
+        "markdown",
+        "chart",
+        "attachment",
+        "markdown"
+      ],
+      "attachments": 1
+    },
+    {
+      "id": "app-inert",
+      "text": "Before\n<AppBlock title=\"Example\">\n<img src=\"https://example.com/example.jpg\" onload=\"noop()\">\n<script>noop()</script>\n<Chart content={{\"chartType\":\"bar\",\"xKey\":\"group\",\"series\":[{\"dataKey\":\"score\",\"label\":\"Score\",\"valueSuffix\":\"%\"}],\"data\":[{\"group\":\"West\",\"score\":31},{\"group\":\"East\",\"score\":57}]}}/>\n</AppBlock>\nAfter",
+      "expect": "Expandable inert application source and following prose; no executable elements or resource loads",
+      "segments": [
+        "markdown",
+        "fallback",
+        "markdown"
+      ]
+    }
+  ]
+}

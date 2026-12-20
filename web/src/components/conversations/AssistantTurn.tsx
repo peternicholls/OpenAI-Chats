@@ -1,29 +1,45 @@
+import { CitationList } from "./CitationList";
+import { TranscriptAttachment } from "./TranscriptAttachment";
+import { TranscriptFigure } from "./TranscriptFigure";
+import { TranscriptGallery } from "./TranscriptGallery";
+import { TranscriptWritingBlock } from "./TranscriptWritingBlock";
+import { TranscriptWidget } from "./TranscriptWidget";
+import { TranscriptLayout } from "./TranscriptLayout";
 import type { ReactNode } from "react";
 import type { Message, RenderSegment } from "@/types";
 
-import { Bot } from "lucide-react";
-
-import { AttachmentAudio } from "@/components/conversations/AttachmentAudio";
-import { AttachmentFile } from "@/components/conversations/AttachmentFile";
-import { AttachmentImage } from "@/components/conversations/AttachmentImage";
 import { FallbackBlock } from "@/components/conversations/FallbackBlock";
 import { MarkdownRenderer } from "@/components/conversations/MarkdownRenderer";
 import { ThinkingBlock } from "@/components/conversations/ThinkingBlock";
-import { TurnActions } from "@/components/conversations/TurnActions";
+import { TranscriptChart } from "@/components/conversations/TranscriptChart";
+import { TranscriptTurn } from "./TranscriptTurn";
 import { ToolBlock } from "@/components/conversations/ToolBlock";
 import { getTurnRawText } from "@/components/conversations/turnContent";
 
-function formatTime(timestamp: number | null): string {
-    if (!timestamp) return "";
-    return new Date(timestamp * 1000).toLocaleTimeString("en-US", {
-        hour: "2-digit",
-        minute: "2-digit",
-    });
-}
-
 function renderSegment(message: Message, segment: RenderSegment, index: number): ReactNode {
+    if (segment.kind === "gallery") {
+        const key = `segment-gallery-${index}`;
+        const node = <TranscriptGallery key={key} segment={segment} />;
+        return node;
+    }
+    if (segment.kind === "writing") return <TranscriptWritingBlock key={index} text={segment.text} />;
+    if (segment.kind === "usage-filter" || segment.kind === "scenario" || segment.kind === "locations" || segment.kind === "checklist") {
+        const key = `widget-${index}-${segment.title}`;
+        const node = <TranscriptWidget key={key} segment={segment} />;
+        return node;
+    }
+    if (segment.kind === "layout") return <TranscriptLayout key={index} node={segment.node} />;
+    if (segment.kind === "figure") {
+        const key = `segment-figure-${index}`;
+        return <TranscriptFigure key={key} figure={segment} />;
+    }
+
+    if (segment.kind === "chart") {
+        return <TranscriptChart key={`seg-chart-${index}`} chart={segment.chart} />;
+    }
+
     if (segment.kind === "thinking") {
-        return <ThinkingBlock key={`seg-thinking-${index}`} activityType={segment.activity_type} />;
+        return <ThinkingBlock key={`seg-thinking-${index}`} activityType={segment.activity_type} summary={segment.text} />;
     }
 
     if (segment.kind === "markdown") {
@@ -41,15 +57,7 @@ function renderSegment(message: Message, segment: RenderSegment, index: number):
                 />
             );
         }
-        const node =
-            attachment.type === "image" ? (
-                <AttachmentImage attachment={attachment} />
-            ) : attachment.type === "audio" ? (
-                <AttachmentAudio attachment={attachment} />
-            ) : (
-                <AttachmentFile attachment={attachment} />
-            );
-        return <div key={`seg-attachment-${index}`}>{node}</div>;
+        return <div key={`seg-attachment-${index}`}><TranscriptAttachment attachment={attachment} /></div>;
     }
 
     return (
@@ -67,6 +75,7 @@ function renderMessageContribution(message: Message): ReactNode {
         return (
             <div className="space-y-3">
                 {message.segments.map((segment, i) => renderSegment(message, segment, i))}
+                <CitationList citations={message.citations} />
             </div>
         );
     }
@@ -76,7 +85,6 @@ function renderMessageContribution(message: Message): ReactNode {
         return <MarkdownRenderer text={message.content} />;
     }
 
-    // Empty assistant message — show a reasoning pill (content not in export format)
     return <ThinkingBlock activityType="reasoning" />;
 }
 
@@ -121,36 +129,12 @@ export function AssistantTurn({ messages }: { messages: Message[] }) {
     if (pieces.length === 0) return null;
 
     return (
-        <div
-            className="flex gap-3 rounded-lg p-3 bg-gray-50 dark:bg-gray-900/20"
-            data-testid="message"
-        >
-            <div className="mt-0.5 shrink-0">
-                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300">
-                    <Bot className="h-3.5 w-3.5" />
-                </div>
+        <TranscriptTurn role="assistant" timestamp={timestamp} text={rawTurnText}>
+            <div className="space-y-3">
+                {pieces.map((p) => (
+                    <div key={p.id}>{p.node}</div>
+                ))}
             </div>
-            <div className="min-w-0 flex-1">
-                <div className="mb-2 flex items-baseline gap-2">
-                    <span className="text-sm font-semibold text-foreground">Assistant</span>
-                    {timestamp && (
-                        <time
-                            className="text-xs text-muted-foreground/70"
-                            dateTime={new Date(timestamp * 1000).toISOString()}
-                        >
-                            {formatTime(timestamp)}
-                        </time>
-                    )}
-                </div>
-                <div className="space-y-3">
-                    {pieces.map((p) => (
-                        <div key={p.id}>{p.node}</div>
-                    ))}
-                </div>
-                <div className="mt-3 flex justify-end">
-                    <TurnActions text={rawTurnText} />
-                </div>
-            </div>
-        </div>
+        </TranscriptTurn>
     );
 }

@@ -18,13 +18,14 @@ function formatBytes(sizeBytes: number | null): string | null {
 export function AttachmentFile({ attachment }: { attachment: Attachment }) {
     const sizeLabel = formatBytes(attachment.size_bytes);
 
-    if (!attachment.found) {
+    if (!attachment.found || !attachment.url) {
         return (
             <div
                 className="rounded-lg border border-dashed border-muted-foreground/40 bg-muted/40 p-4 text-sm text-muted-foreground"
                 data-testid="attachment-file-missing"
             >
                 File unavailable: {attachment.filename}
+                {attachment.reason && <p>{attachment.reason}</p>}
             </div>
         );
     }

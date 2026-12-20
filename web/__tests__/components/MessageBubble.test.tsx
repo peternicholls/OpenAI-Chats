@@ -79,10 +79,11 @@ describe('MessageBubble', () => {
             expect(screen.getByText('Hello, how are you?')).toBeInTheDocument()
         })
 
-        it('shows "You" label for user messages', () => {
+        it('provides only an accessible "You" label for user messages', () => {
             renderWithTooltip(<MessageBubble message={mockUserMessage} />)
 
-            expect(screen.getByText('You')).toBeInTheDocument()
+            expect(screen.getByRole('article', { name: 'You' })).toBeInTheDocument()
+            expect(screen.queryByText('You')).not.toBeInTheDocument()
         })
 
         it('has the message test ID', () => {
@@ -135,10 +136,11 @@ describe('MessageBubble', () => {
             expect(screen.getByText('I am doing well, thank you!')).toBeInTheDocument()
         })
 
-        it('shows "Assistant" label for assistant messages', () => {
+        it('provides only an accessible "Assistant" label for assistant messages', () => {
             renderWithTooltip(<MessageBubble message={mockAssistantMessage} />)
 
-            expect(screen.getByText('Assistant')).toBeInTheDocument()
+            expect(screen.getByRole('article', { name: 'Assistant' })).toBeInTheDocument()
+            expect(screen.queryByText('Assistant')).not.toBeInTheDocument()
         })
 
         it('has the message test ID', () => {
@@ -232,7 +234,7 @@ describe('MessageBubble', () => {
     })
 
     describe('attachments', () => {
-        it('keeps the standard full-width user bubble while rendering the larger image thumbnail', () => {
+        it('keeps the larger image thumbnail in the right-aligned grey user bubble', () => {
             const message: Message = {
                 id: 'user-image-only',
                 role: 'user',
@@ -263,12 +265,13 @@ describe('MessageBubble', () => {
             const { container } = renderWithTooltip(<MessageBubble message={message} />)
 
             const bubble = container.querySelector('[data-testid="message"]')
-            const contentColumn = bubble?.children.item(1)
+            const contentColumn = bubble?.firstElementChild
             const thumbnail = screen.getByTestId('attachment-image-thumbnail')
 
-            expect(bubble).toHaveClass('flex', 'gap-3')
+            expect(bubble).toHaveClass('self-end')
             expect(bubble).not.toHaveClass('w-fit', 'max-w-prose', 'self-start')
-            expect(contentColumn).toHaveClass('flex-1')
+            expect(contentColumn).toHaveClass('bg-muted')
+            expect(contentColumn).toContainElement(thumbnail)
             expect(thumbnail).toHaveClass('h-40', 'w-auto', 'max-w-64', 'object-contain')
         })
 
@@ -513,7 +516,7 @@ describe('MessageBubble', () => {
             const user = userEvent.setup()
             renderWithTooltip(<MessageBubble message={mockLongUserMessage} />)
 
-            expect(screen.getByText('You')).toBeInTheDocument()
+            expect(screen.getByRole('article', { name: 'You' })).toBeInTheDocument()
             const bubble = document.querySelector('[data-testid="message"]')
             expect(bubble?.textContent?.length).toBeLessThan(longUserPromptContent.length)
             expect(screen.getByRole('button', { name: 'Read more' })).toBeInTheDocument()
@@ -527,7 +530,7 @@ describe('MessageBubble', () => {
         it('shows the truncation affordance by default for long user prompts', () => {
             renderWithTooltip(<MessageBubble message={mockLongUserMessage} />)
 
-            expect(screen.getByText('You')).toBeInTheDocument()
+            expect(screen.getByRole('article', { name: 'You' })).toBeInTheDocument()
             expect(screen.getByRole('button', { name: 'Read more' })).toBeInTheDocument()
         })
 

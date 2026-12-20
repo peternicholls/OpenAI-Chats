@@ -288,19 +288,19 @@ describe('MarkdownRenderer — horizontal rules (T010)', () => {
     })
 })
 
-describe('MarkdownRenderer — citation token stripping (T029, T030)', () => {
-    it('strips PUA citation tokens and preserves surrounding prose', () => {
+describe('MarkdownRenderer — citation fallback (T029, T030)', () => {
+    it('labels unavailable PUA citations and preserves surrounding prose', () => {
         const token = '\uE200cite\uE202turn2view0\uE201'
         const text = `Before${token}after`
         render(<MarkdownRenderer text={text} />)
 
         const container = screen.getByTestId('markdown-renderer')
-        expect(container.textContent).toContain('Beforeafter')
+        expect(container.textContent).toContain('Before[Reference unavailable]after')
         expect(container.textContent).not.toContain('\uE200')
         expect(container.textContent).not.toContain('\uE201')
     })
 
-    it('strips bracket-style source-citation tokens and preserves surrounding prose (T029)', () => {
+    it('labels unavailable bracket-style source citations and preserves surrounding prose (T029)', () => {
         const text = 'See the report\u3010167580331394512\u2020L104-L123\u3011for details.'
         render(<MarkdownRenderer text={text} />)
 
@@ -319,5 +319,52 @@ describe('MarkdownRenderer — citation token stripping (T029, T030)', () => {
         expect(container.textContent).toContain('[Referenced file (unavailable)]')
         expect(container.textContent).toContain('Please review')
         expect(container.textContent).toContain('and let me know.')
+    })
+})
+
+it("leaves literal code untouched and suppresses external image requests", () => {
+    const literal = String.raw`\(x + 1\) citeturn2view0 {{file:example}}`;
+    render(<MarkdownRenderer text={`\`\`${literal}\`\`\n\n~~~text\n${literal}\n~~~\n\n![Diagram](https://example.com/remote.png)`} />);
+    const container = screen.getByTestId("markdown-renderer");
+    expect(container.querySelector("p code")?.textContent).toBe(literal);
+    expect(container.querySelector("[data-testid=line-number-gutter] > div:not([aria-hidden])")?.textContent).toBe(literal);
+    expect(container.querySelector("img")).not.toBeInTheDocument();
+    expect(container).toHaveTextContent("Diagram");
+});
+
+describe('archived diagram syntax', () => {
+    it('keeps unsupported Mermaid directives as inspectable source', () => {
+        const source = 'flowchart TD\n A --> B\n click B "https://example.org"'
+        render(<MarkdownRenderer text={['```mermaid', source, '```'].join('\n')} />)
+        expect(document.querySelector('iframe')).toBeNull()
+        expect(screen.getByText(/Unsupported Mermaid/)).toBeVisible()
+        expect(document.querySelector('pre')?.textContent).toBe(source)
+    })
+
+    it('preserves table labels without rendering arbitrary HTML', () => {
+        render(<MarkdownRenderer text={'| Status |\n| --- |\n| <badge color="success">Ready</badge> |'} />)
+        expect(screen.getByText('Ready')).toBeVisible()
+        expect(document.querySelector('badge')).toBeNull()
+    })
+})
+
+describe('inline status badges', () => {
+    it('keeps list and prose badges inline beside other Markdown', () => {
+        const badge = '<badge color="success">Paused</badge>'
+        render(<MarkdownRenderer text={`- ${badge} **First**\n- ${badge} Second\n\n<badge>Note</badge> and <badge color="warning">Review</badge>`} />)
+        expect(screen.getAllByRole('listitem')).toHaveLength(2)
+        expect(screen.getAllByText('Paused')).toHaveLength(2)
+        expect(screen.getAllByText('Paused')[0]).toHaveAttribute('data-badge','success')
+        expect(screen.getByText('First').tagName).toBe('STRONG')
+        expect(screen.getByText('Note')).toHaveAttribute('data-badge','secondary')
+        expect(screen.getByText('Review')).toHaveAttribute('data-badge','warning')
+    })
+    it('leaves code, malformed tags and arbitrary attributes as literal text', () => {
+        const badge='<badge color="danger">Stop</badge>'
+        const injected='<badge onclick="run()">Inactive</badge>'
+        const {container}=render(<MarkdownRenderer text={['`'+badge+'`',injected,'<badge>unfinished','~~~html',badge,'~~~'].join('\n\n')} />)
+        expect(container.querySelector('[data-badge]')).toBeNull()
+        expect(container).toHaveTextContent(injected)
+        expect(container).toHaveTextContent(badge)
     })
 })
