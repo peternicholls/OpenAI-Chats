@@ -29,6 +29,66 @@ def _export(path, *chats):
     return path
 
 
+def _split_export(tmp_path, zipped, payloads):
+    source = tmp_path / ("source.zip" if zipped else "source")
+    if zipped:
+        with ZipFile(source, "w") as archive:
+            for name, content in payloads.items():
+                archive.writestr(name, content)
+    else:
+        source.mkdir()
+        for name, content in payloads.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+    return source
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+@pytest.mark.parametrize("prefix", ["", "export/"])
+def test_split_export_import_and_repeat(tmp_path, zipped, prefix):
+    first = _chat("first", "First", 1, one="orchid")
+    second = _chat("second", "Second", 2, two="violet")
+    source = _split_export(tmp_path, zipped, {
+        prefix + "conversations-001.json": json.dumps([second, first]),
+        prefix + "conversations-000.json": json.dumps([first]),
+        prefix + "conversation_summaries.json": "{}",
+    })
+    db_path = tmp_path / "index.db"
+    result = importer.refresh_archive(source, db_path)
+    assert result.conversations_processed == 3
+    assert result.delta.conversations_added == 2
+    assert result.delta.messages_added == 2
+    assert importer.refresh_archive(source, db_path).delta.no_changes
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+@pytest.mark.parametrize("last_name, last_content, error", [
+    ("conversations-001.json", "invalid JSON", importer.InvalidJSONError),
+    ("conversations-001.json", json.dumps([_chat("first", "Conflict", 1)]), importer.InvalidJSONError),
+    ("conversations-002.json", "[]", importer.InvalidArchiveError),
+    ("conversations.json", "[]", importer.InvalidArchiveError),
+    ("other/conversations-001.json", "[]", importer.InvalidArchiveError),
+])
+def test_invalid_split_export_does_not_write(tmp_path, zipped, last_name, last_content, error):
+    db_path = tmp_path / "index.db"
+    source = _split_export(tmp_path, zipped, {
+        "conversations-000.json": json.dumps([_chat("first", "First", 1)]),
+        last_name: last_content,
+    })
+    with pytest.raises(error):
+        importer.refresh_archive(source, db_path)
+    assert not db_path.exists()
+
+
+def test_empty_export_placeholder_is_reported_and_skipped(tmp_path, caplog):
+    source = _export(tmp_path / "source", _chat("first", "First", 1), {})
+    result = importer.refresh_archive(source, tmp_path / "index.db")
+    assert result.conversations_processed == 2
+    assert result.delta.conversations_added == 1
+    assert "Skipping empty conversation placeholder at record 2" in caplog.text
+
+
 def test_refresh_adds_only_delta_and_preserves_local_history(tmp_path):
     db_path = tmp_path / "index.db"
     saved = _chat("saved", "Before", None, original="originalorchid")
