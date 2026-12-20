@@ -9,6 +9,7 @@ Run these checks after implementation using an isolated API and synthetic data. 
 3. Change sort, direction and tag while the list is scrolled and again with a delayed response. Confirm the list starts at the top and contains only the current scope. Return to **Pages** and verify it shows page one. Check **Pages** remains available while loading and for scopes below the threshold and at zero results.
 4. Use the bulk checkbox when only the first batch has loaded. Verify its label says it applies to loaded rows. Load the next batch and confirm the new rows are unselected. Export a selected subset via the existing UI and check the request carries the selected IDs.
 5. Use Playwright route interception to fail the first batch and then, in a separate run, a later batch. Cover structured 422 and string 429 details. Confirm useful text, an operational retry at the same offset, continued access to **Pages**, and retention of loaded rows after a later failure. In the query tests, simulate 10,001 items. Assert 101 sequential requests at offsets 0 through 10,000 in steps of 100, exactly 10,001 distinct IDs in order and no request after the final single row.
+6. Toggle a favorite after scrolling through multiple batches. Confirm the saved state appears without repeating list requests or moving the scroll position. Simulate a failed save and confirm the star returns to its previous state, an error appears, and the loaded rows stay in place.
 
 ## Keyword search
 

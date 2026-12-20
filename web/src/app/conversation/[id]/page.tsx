@@ -2,6 +2,7 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useConversation } from "@/hooks/useConversations";
+import { useToggleFavorite } from "@/hooks/useFavorites";
 import { ConversationHeader } from "@/components/conversations/ConversationHeader";
 import { MessageBubble } from "@/components/conversations/MessageBubble";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
@@ -31,19 +32,14 @@ export default function ConversationDetailPage() {
     const id = params.id as string;
 
     const { data: conversation, isLoading, error, refetch } = useConversation(id);
+    const { mutateAsync: toggleFavorite } = useToggleFavorite();
     const [showExport, setShowExport] = useState(false);
     const [showDelete, setShowDelete] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
 
     const handleToggleFavorite = async () => {
         try {
-            const result = await api.toggleFavorite(id);
-            queryClient.setQueryData(queryKeys.conversations.detail(id), (current: unknown) => {
-                if (!current || typeof current !== "object") return current;
-                return { ...(current as Record<string, unknown>), is_favorite: result.is_favorite };
-            });
-            queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all });
-            queryClient.invalidateQueries({ queryKey: queryKeys.favorites.all });
+            const result = await toggleFavorite(id);
             toast.success(result.is_favorite ? "Added to favorites" : "Removed from favorites");
         } catch {
             toast.error("Failed to update favorite");

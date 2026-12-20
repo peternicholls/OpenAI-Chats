@@ -45,6 +45,50 @@ test.describe('All conversations', () => {
         is_favorite: false,
     }))
 
+    test('keeps the scroll position and loaded batches when favoriting in All', async ({ page }) => {
+        const offsets: number[] = []
+        let failSave = false
+        await page.route(/\/api\/settings$/, route => route.fulfill({ json: { items_per_page: 20 } }))
+        await page.route(/\/api\/favorites\?/, route => route.fulfill({ json: { items: [] } }))
+        await page.route(/\/api\/conversations\?/, route => {
+            const params = new URL(route.request().url()).searchParams
+            const limit = Number(params.get('limit'))
+            const offset = Number(params.get('offset'))
+            if (limit === 100) offsets.push(offset)
+            return route.fulfill({
+                json: { items: rows.slice(offset, offset + limit), total: rows.length, offset, limit },
+            })
+        })
+        await page.route(/\/api\/conversations\/fixture-204\/favorite$/, route => failSave
+            ? route.fulfill({ status: 500, json: { detail: 'Save failed' } })
+            : route.fulfill({ json: { is_favorite: true } }))
+
+        await page.goto('/')
+        await page.getByRole('button', { name: 'All', exact: true }).click()
+        const list = page.getByRole('region', { name: 'All conversations' })
+        await expect(list.getByText(rows[0].title, { exact: true })).toBeVisible()
+        const last = list.getByRole('link').filter({ hasText: rows[204].title })
+        await expect(async () => {
+            await list.evaluate(element => { element.scrollTop = element.scrollHeight })
+            await expect(last).toBeVisible({ timeout: 500 })
+        }).toPass({ timeout: 6000 })
+        const add = last.getByRole('button', { name: 'Add to favorites' })
+        await add.scrollIntoViewIfNeeded()
+        await expect(add).toBeInViewport({ ratio: 1 })
+        const scrollTop = await list.evaluate(element => element.scrollTop)
+        await add.click()
+        const remove = last.getByRole('button', { name: 'Remove from favorites' })
+        await expect(remove).toBeEnabled()
+        expect(await list.evaluate(element => element.scrollTop)).toBe(scrollTop)
+
+        failSave = true
+        await remove.click()
+        await expect(page.getByText('Failed to update favorite', { exact: true })).toBeVisible()
+        await expect(remove).toBeEnabled()
+        expect(await list.evaluate(element => element.scrollTop)).toBe(scrollTop)
+        expect(offsets).toEqual([0, 100, 200])
+    })
+
     test('loads batches on scroll, preserves rows on failure, and selects loaded rows', async ({ page }) => {
         const offsets: number[] = []
         let failFirst = true
