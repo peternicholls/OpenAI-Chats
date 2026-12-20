@@ -6,6 +6,7 @@ and performance characteristics.
 
 import sqlite3
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -14,12 +15,77 @@ from chatgpt_archive import db
 from chatgpt_archive.search import (
     InvalidQueryError,
     SearchResults,
+    _vec_semantic_search,
     execute_search,
     get_calendar_period_summary,
     get_conversations_for_date,
     get_unknown_date_group,
     sanitize_query,
 )
+
+
+def test_vector_candidate_limit_uses_similarity_before_date_resort():
+    class FixtureConnection:
+        def execute(self, sql, params):
+            assert params
+            if "FROM vec_messages" in sql:
+                rows = [(11, 0.1), (21, 0.3), (12, 0.6)]
+            else:
+                # Metadata comes back in arbitrary order; two messages belong to the same chat.
+                rows = [
+                    (1, "near", "Near", 10, "less relevant", 12, 40),
+                    (2, "far", "Far", 20, "other chat", 21, 30),
+                    (1, "near", "Near", 10, "best message", 11, 40),
+                ]
+            from types import SimpleNamespace
+
+            return SimpleNamespace(fetchall=lambda: rows)
+
+    result = _vec_semantic_search(FixtureConnection(), b"vector", "topic", None, None, 1)
+    assert [(row.openai_id, row.preview, row.update_time) for row in result.results] == [
+        ("near", "best message", 40)
+    ]
+
+
+@pytest.mark.parametrize("bounds,total", [
+    ({"range_start": "2023-11-14"}, 1),
+    ({"range_end": "2023-11-14"}, 1),
+    ({"range_start": "2023-11-14", "range_end": "2023-11-14"}, 1),
+    ({"range_start": "2023-11-15"}, 0),
+    ({"range_end": "2023-11-13"}, 0),
+])
+def test_day_range_before_pagination(search_db, bounds, total):
+    # The fixture's Nov 14 22:13 UTC conversation is on Nov 14 in Los Angeles.
+    args = (search_db, "2023-11-14", "America/Los_Angeles")
+    first = get_conversations_for_date(*args, limit=1, **bounds)
+    assert first["total"] == len(first["items"]) == total
+    page = get_conversations_for_date(*args, limit=1, offset=1, **bounds)
+    assert page["total"] == total
+    assert not page["items"]
+
+
+def test_range_includes_full_23_hour_local_day(search_db):
+    def stamp(iso: str) -> float:
+        return datetime.fromisoformat(iso).timestamp()
+
+    search_db.executemany(
+        "INSERT INTO conversations (openai_id, create_time) VALUES (?, ?)",
+        [
+            ("before", stamp("2024-03-10T07:59:59.999+00:00")),
+            ("midnight", stamp("2024-03-10T08:00:00+00:00")),
+            ("last-millisecond", stamp("2024-03-11T06:59:59.999+00:00")),
+            ("after", stamp("2024-03-11T07:00:00+00:00")),
+        ],
+    )
+    bounds = {"range_start": "2024-03-10", "range_end": "2024-03-10"}
+    calendar = get_calendar_period_summary(search_db, "month", "2024-03-01", "America/Los_Angeles", **bounds)
+    assert [(day["date"], day["conversation_count"]) for day in calendar["days"] if day["has_conversations"]] == [
+        ("2024-03-10", 2)
+    ]
+    for offset, expected in enumerate(("last-millisecond", "midnight")):
+        page = get_conversations_for_date(search_db, "2024-03-10", "America/Los_Angeles", limit=1, offset=offset, **bounds)
+        assert page["total"] == 2
+        assert [item["openai_id"] for item in page["items"]] == [expected]
 
 
 # ---------------------------------------------------------------------------
@@ -351,6 +417,10 @@ class TestDateBrowseHelpers:
         )
 
         assert results.results[0].openai_id == "conv-search-001"
+        initiated = execute_search(
+            search_db, "Python OR machine OR TypeScript", sort_by="initiated_date"
+        )
+        assert initiated.results[-1].openai_id == "conv-search-001"
 
     def test_unknown_date_group_excludes_dated_conversations(
         self, search_db: sqlite3.Connection
@@ -385,8 +455,8 @@ class TestDateBrowseHelpers:
     def test_day_detail_pagination_is_deterministic(self, search_db: sqlite3.Connection):
         """Paging through a selected day should yield a stable, non-overlapping order."""
         extras = [
+            ("conv-search-004b", "Same Day B", 1700000300.0, 1700000310.0),
             ("conv-search-004a", "Same Day A", 1700000300.0, 1700000310.0),
-            ("conv-search-004b", "Same Day B", 1700000200.0, 1700000210.0),
         ]
         for openai_id, title, create_time, update_time in extras:
             cursor = search_db.execute(
@@ -421,6 +491,45 @@ class TestDateBrowseHelpers:
         assert page_one["total"] == 3
         assert page_one_ids == ["conv-search-004a", "conv-search-004b"]
         assert page_two_ids == ["conv-search-001"]
+
+    def test_calendar_and_day_agree_on_spring_forward_boundaries(self, search_db):
+        search_db.executemany(
+            "INSERT INTO conversations (openai_id, create_time) VALUES (?, ?)",
+            [
+                (name, datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc).timestamp())
+                for name, stamp in [
+                    ("previous", "2024-03-10T07:59:59"),
+                    ("start", "2024-03-10T08:00:00"),
+                    ("end", "2024-03-11T06:59:59"),
+                    ("next", "2024-03-11T07:00:00"),
+                ]
+            ],
+        )
+        zone = "America/Los_Angeles"
+        calendar = get_calendar_period_summary(search_db, "week", "2024-03-09", zone)
+        assert [day["conversation_count"] for day in calendar["days"][:3]] == [1, 2, 1]
+        day = get_conversations_for_date(search_db, "2024-03-10", zone)
+        assert [item["openai_id"] for item in day["items"]] == ["end", "start"]
+
+    def test_unknown_date_pagination_with_ties_null_updates_and_empty_page(self, search_db):
+        search_db.executemany(
+            "INSERT INTO conversations (openai_id, update_time) VALUES (?, ?)",
+            [("unknown-b", 1700000000.0), ("unknown-a", 1700000000.0), ("unknown-null", None)],
+        )
+        pages = [get_unknown_date_group(search_db, limit=1, offset=i) for i in range(4)]
+        assert [(page["total"], page["offset"], page["limit"]) for page in pages] == [
+            (3, i, 1) for i in range(4)
+        ]
+        assert [[item["openai_id"] for item in page["items"]] for page in pages] == [
+            ["unknown-a"], ["unknown-b"], ["unknown-null"], [],
+        ]
+
+    @pytest.mark.parametrize("limit, offset", [(0, 0), (-1, 0), (1, -1)])
+    def test_date_browse_rejects_invalid_pagination(self, search_db, limit, offset):
+        with pytest.raises(InvalidQueryError, match="limit|offset"):
+            get_conversations_for_date(search_db, "2023-11-14", "UTC", limit, offset)
+        with pytest.raises(InvalidQueryError, match="limit|offset"):
+            get_unknown_date_group(search_db, limit, offset)
 
 
 def test_full_stops_in_plain_keyword_search(search_db):

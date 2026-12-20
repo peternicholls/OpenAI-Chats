@@ -4,8 +4,7 @@ from datetime import date
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field
-from pydantic import field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def _validate_date_string(value: str | None) -> str | None:
@@ -13,7 +12,8 @@ def _validate_date_string(value: str | None) -> str | None:
     if value is None:
         return value
 
-    date.fromisoformat(value)
+    if date.fromisoformat(value).isoformat() != value:
+        raise ValueError("Expected date in YYYY-MM-DD format")
     return value
 
 
@@ -40,42 +40,50 @@ class SearchRequest(BaseModel):
     )
     order: Literal["asc", "desc"] = Field("desc", description="asc or desc")
 
-    _validate_from_date = field_validator("from_date")( _validate_date_string)
-    _validate_to_date = field_validator("to_date")( _validate_date_string)
+    _validate_from_date = field_validator("from_date")(_validate_date_string)
+    _validate_to_date = field_validator("to_date")(_validate_date_string)
 
 
-class CalendarPeriodRequest(BaseModel):
-    """Calendar-browsing period query parameters."""
-
-    period_unit: Literal["month", "week"] = Field(..., description="Visible period")
-    period_start: str = Field(..., description="Inclusive visible period start date")
+class DateRangeRequest(BaseModel):
+    """Inclusive local bounds shared by both date-browsing endpoints."""
     timezone: str = Field(..., description="Viewer IANA timezone")
     range_start: str | None = Field(None, description="Optional filter range start")
     range_end: str | None = Field(None, description="Optional filter range end")
 
-    _validate_period_start = field_validator("period_start")( _validate_date_string)
-    _validate_range_start = field_validator("range_start")( _validate_date_string)
-    _validate_range_end = field_validator("range_end")( _validate_date_string)
-    _validate_timezone = field_validator("timezone")( _validate_timezone_name)
+    _validate_range = field_validator("range_start", "range_end")(_validate_date_string)
+    _validate_timezone = field_validator("timezone")(_validate_timezone_name)
 
     @model_validator(mode="after")
-    def validate_range_order(self) -> "CalendarPeriodRequest":
+    def validate_range_order(self) -> "DateRangeRequest":
         """Ensure the optional range is not reversed."""
         if self.range_start and self.range_end and self.range_start > self.range_end:
             raise ValueError("range_start must be on or before range_end")
         return self
 
 
-class DateBrowseDayRequest(BaseModel):
+class CalendarPeriodRequest(DateRangeRequest):
+    """Calendar-browsing period query parameters."""
+
+    period_unit: Literal["month", "week"] = Field(..., description="Visible period")
+    period_start: str = Field(..., description="Inclusive visible period start date")
+    direction: Literal["previous", "next"] | None = Field(
+        None, description="Shift relative to period_start"
+    )
+    selected_date: str | None = Field(
+        None, description="Selected local day to mark if visible and in range"
+    )
+
+    _validate_period_dates = field_validator("period_start", "selected_date")(_validate_date_string)
+
+
+class DateBrowseDayRequest(DateRangeRequest):
     """Day-detail query parameters for date browsing."""
 
     date: str = Field(..., description="Selected local date")
-    timezone: str = Field(..., description="Viewer IANA timezone")
     limit: int = Field(20, ge=1, le=100, description="Max results")
     offset: int = Field(0, ge=0, description="Pagination offset")
 
-    _validate_date = field_validator("date")( _validate_date_string)
-    _validate_timezone = field_validator("timezone")( _validate_timezone_name)
+    _validate_date = field_validator("date")(_validate_date_string)
 
 
 class UnknownDateBrowseRequest(BaseModel):

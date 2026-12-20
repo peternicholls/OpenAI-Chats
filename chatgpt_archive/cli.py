@@ -4,11 +4,13 @@ Commands:
     import   Import conversations from ChatGPT export archive
     search   Search conversations by keyword or phrase
     list     List all imported conversations
+    browse-date  Browse conversations by initiated date
     view     View a specific conversation
     export   Export a conversation to file
 """
 
 import json
+import re
 import sqlite3
 import sys
 import zipfile
@@ -42,6 +44,9 @@ from chatgpt_archive.search import (
     execute_search,
     format_results_human,
     format_results_json,
+    get_calendar_period_summary,
+    get_conversations_for_date,
+    get_unknown_date_group,
 )
 
 
@@ -330,6 +335,16 @@ def import_archive(ctx: click.Context, archive_path: Path, resume: str | None) -
 @click.option("--to", "to_date", help="Filter: conversations before date (YYYY-MM-DD)")
 @click.option("--limit", "-l", default=20, help="Maximum results to return")
 @click.option(
+    "--sort",
+    "-s",
+    type=click.Choice(["relevance", "initiated_date", "updated_date"]),
+    default="relevance",
+    help="Sort keyword results by relevance or date.",
+)
+@click.option(
+    "--order", "-o", type=click.Choice(["asc", "desc"]), default="desc", help="Date sort order."
+)
+@click.option(
     "--semantic",
     is_flag=True,
     help="Use semantic (vector) search instead of keyword search",
@@ -346,6 +361,8 @@ def search(
     from_date: str | None,
     to_date: str | None,
     limit: int,
+    sort: str,
+    order: str,
     semantic: bool,
     hybrid: bool,
 ) -> None:
@@ -364,6 +381,11 @@ def search(
     """
     db_path = ctx.obj["db_path"]
     json_output = ctx.obj["json_output"]
+
+    if sort != "relevance" and (semantic or hybrid):
+        raise click.UsageError("Date sorting is only supported for keyword search.")
+    if sort == "relevance" and order != "desc":
+        raise click.UsageError("Ascending order requires a date sort.")
 
     # Check database exists
     if not db_path.exists():
@@ -408,7 +430,9 @@ def search(
                     )
                     sys.exit(1)
             else:
-                results = execute_search(conn, query, from_date, to_date, limit)
+                results = execute_search(
+                    conn, query, from_date, to_date, limit, sort_by=sort, order=order
+                )
 
             if json_output:
                 click.echo(json.dumps(format_results_json(results), indent=2))
@@ -618,9 +642,9 @@ def embed(
 @click.option(
     "--sort",
     "-s",
-    type=click.Choice(["date", "title", "messages"]),
+    type=click.Choice(["date", "initiated_date", "updated_date", "title", "messages"]),
     default="date",
-    help="Sort by field",
+    help="Sort by field (date is an alias for initiated_date).",
 )
 @click.option(
     "--order",
@@ -702,7 +726,104 @@ def list_conversations(
         sys.exit(1)
 
 
-def _list_human(conversations, total: int, offset: int, limit: int) -> None:
+@main.command("browse-date")  # type: ignore[attr-defined]
+@click.argument("selected_date", metavar="[DATE]", required=False)
+@click.option("--timezone", "timezone_name", help="IANA timezone for local day boundaries (default: UTC).")
+@click.option("--period", type=click.Choice(["month", "week"]), help="Show calendar counts from DATE.")
+@click.option("--from", "range_start", help="Inclusive local-date start bound (YYYY-MM-DD).")
+@click.option("--to", "range_end", help="Inclusive local-date end bound (YYYY-MM-DD).")
+@click.option("--unknown", is_flag=True, help="List conversations with no initiated date.")
+@click.option("--limit", "-l", type=click.IntRange(1, 100), help="Page size (default: 20).")
+@click.option("--offset", type=click.IntRange(min=0), help="Skip this many conversations (default: 0).")
+@click.pass_context
+def browse_date(
+    ctx: click.Context,
+    selected_date: str | None,
+    timezone_name: str | None,
+    period: str | None,
+    range_start: str | None,
+    range_end: str | None,
+    unknown: bool,
+    limit: int | None,
+    offset: int | None,
+) -> None:
+    """Browse one local day, calendar counts, or the unknown-date group.
+
+    DATE must be YYYY-MM-DD; omit it when using --unknown.
+    """
+    if unknown and (selected_date or period or timezone_name is not None):
+        raise click.UsageError("--unknown cannot be combined with DATE, --period, or --timezone.")
+    if unknown and (range_start is not None or range_end is not None):
+        raise click.UsageError("--unknown is independent of date ranges; omit --from and --to.")
+    if not unknown and not selected_date:
+        raise click.UsageError("Specify a DATE or use --unknown.")
+    if selected_date and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", selected_date):
+        raise click.UsageError("DATE must use YYYY-MM-DD.")
+    if period and (limit is not None or offset is not None):
+        raise click.UsageError("--limit and --offset apply to conversation results, not calendar counts.")
+
+    db_path = ctx.obj["db_path"]
+    json_output = ctx.obj["json_output"]
+    if not db_path.is_file():
+        raise click.ClickException("Database not found. Run 'chatgpt-archive import' first.")
+
+    page_limit = 20 if limit is None else limit
+    page_offset = 0 if offset is None else offset
+    zone = "UTC" if timezone_name is None else timezone_name
+    try:
+        conn = get_connection(db_path)
+        try:
+            if selected_date is None:
+                result = get_unknown_date_group(conn, limit=page_limit, offset=page_offset)
+            elif period:
+                result = get_calendar_period_summary(conn, period, selected_date, zone, range_start, range_end)
+            else:
+                result = get_conversations_for_date(
+                    conn, selected_date, zone, page_limit, page_offset,
+                    range_start=range_start, range_end=range_end,
+                )
+        finally:
+            conn.close()
+    except InvalidQueryError as exc:
+        if json_output:
+            error = {"status": "error", "error": "invalid_query", "message": str(exc)}
+            click.echo(json.dumps(error), err=True)
+            ctx.exit(2)
+        raise click.UsageError(str(exc)) from exc
+    except sqlite3.Error as exc:
+        raise click.ClickException(f"Could not browse dates: {exc}") from exc
+
+    if json_output:
+        if not period:
+            result["items"] = [
+                {
+                    ("id" if key == "openai_id" else key): value
+                    for key, value in item.items()
+                    if key != "id"
+                }
+                for item in result["items"]
+            ]
+        click.echo(json.dumps(result, indent=2))
+    elif period:
+        click.echo(f"{result['period_start']} to {result['period_end']} ({zone})")
+        for day in result["days"]:
+            click.echo(f"{day['date']}: {day['conversation_count']}")
+        click.echo(f"Unknown date: {result['unknown_date_count']}")
+    else:
+        click.echo(result["label"] if unknown else f"Conversations on {selected_date} ({zone})")
+        if result["total"] == 0:
+            click.echo("No conversations found.")
+        else:
+            _list_human(
+                result["items"],
+                result["total"],
+                page_offset,
+                page_limit,
+                date_label=selected_date or "Unknown date",
+            )
+
+
+def _list_human(conversations, total: int, offset: int, limit: int, *, date_label: str | None = None) -> None:
     """Display conversation list in human-readable format.
 
     Args:
@@ -720,7 +841,7 @@ def _list_human(conversations, total: int, offset: int, limit: int) -> None:
 
     for conv in conversations:
         title = conv["title"] or "[Untitled]"
-        date_str = _format_date(conv["create_time"])
+        date_str = date_label or _format_date(conv["create_time"])
         msg_count = conv["message_count"]
         conv_id = conv["openai_id"]
 

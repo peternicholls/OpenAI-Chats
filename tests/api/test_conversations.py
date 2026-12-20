@@ -1,6 +1,86 @@
 """Tests for the conversations endpoints."""
 
+from contextlib import closing
+
 import pytest
+
+from chatgpt_archive import db
+
+
+async def test_invalid_initiated_timestamps_are_undated(client, env_with_test_db):
+    with closing(db.get_connection(env_with_test_db)) as conn, conn:
+        conn.executemany(
+            "INSERT INTO conversations (openai_id, create_time) VALUES (?, ?)",
+            [("invalid-string", "not a date"), ("invalid-number", 1e20)],
+        )
+    response = await client.get("/api/conversations/by-date/unknown")
+    assert response.status_code == 200
+    assert response.json()["total"] == 2
+    assert {item["id"] for item in response.json()["items"]} == {"invalid-string", "invalid-number"}
+    assert all(item["create_time"] is None for item in response.json()["items"])
+
+
+@pytest.mark.parametrize("unit,start,direction,target,end", [
+    ("month", "2024-01-01", "previous", "2023-12-01", "2023-12-31"),
+    ("month", "2024-01-01", "next", "2024-02-01", "2024-02-29"),
+    ("week", "2024-01-07", "previous", "2023-12-31", "2024-01-06"),
+    ("week", "2024-01-07", "next", "2024-01-14", "2024-01-20"),
+])
+async def test_adjacent_calendar_preserves_range_and_selection(client, unit, start, direction, target, end):
+    response = await client.get("/api/conversations/calendar", params={
+        "period_unit": unit, "period_start": start, "direction": direction,
+        "timezone": "UTC", "range_start": "2023-12-01", "range_end": "2024-02-29",
+        "selected_date": target,
+    })
+    assert response.status_code == 200
+    data = response.json()
+    assert (data["period_start"], data["period_end"]) == (target, end)
+    assert (data["range_start"], data["range_end"]) == ("2023-12-01", "2024-02-29")
+    assert [day["date"] for day in data["days"] if day["is_selected"]] == [target]
+
+
+@pytest.mark.parametrize("bounds", [
+    {"range_start": "20231115"},
+    {"range_start": "2023-11-17", "range_end": "2023-11-16"},
+    {"timezone": "Invalid/Timezone"},
+])
+async def test_date_range_rejects_invalid_input(client, bounds):
+    for path, params in [
+        ("by-date", {"date": "2023-11-16"}),
+        ("calendar", {"period_start": "2023-11-01", "period_unit": "month"}),
+    ]:
+        response = await client.get(f"/api/conversations/{path}", params={
+            "timezone": "UTC", **params, **bounds,
+        })
+        assert response.status_code == 400
+
+
+@pytest.mark.parametrize(
+    "created, path, filters",
+    [
+        (1700000000, "/api/conversations/by-date", {"date": "2023-11-14", "timezone": "UTC"}),
+        (None, "/api/conversations/by-date/unknown", {}),
+    ],
+)
+async def test_date_browse_preserves_page_order_and_public_ids(
+    client, env_with_test_db, created, path, filters
+):
+    with closing(db.get_connection(env_with_test_db)) as conn, conn:
+        conn.execute("DELETE FROM conversations")
+        conn.executemany(
+            "INSERT INTO conversations (openai_id, create_time, update_time) VALUES (?, ?, ?)",
+            [("tied-b", created, 1700100000), ("tied-a", created, 1700100000)],
+        )
+        db.add_tag(conn, "tied-a", "work")
+
+    for offset, ids in enumerate([["tied-a"], ["tied-b"], []]):
+        response = await client.get(path, params={**filters, "limit": 1, "offset": offset})
+        assert response.status_code == 200
+        data = response.json()
+        assert (data["total"], data["limit"], data["offset"]) == (2, 1, offset)
+        assert [item["id"] for item in data["items"]] == ids
+        if offset == 0:
+            assert data["items"][0]["tags"] == ["work"]
 
 
 class TestListConversations:

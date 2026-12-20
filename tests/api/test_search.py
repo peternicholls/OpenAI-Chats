@@ -6,6 +6,36 @@ from pydantic import ValidationError
 from api.models.requests import SearchRequest
 
 
+@pytest.mark.parametrize("mode", ["semantic", "hybrid"])
+@pytest.mark.parametrize("field,expected", [
+    ("initiated_date", ["unknown", "older", "newer"]),
+    ("updated_date", ["older", "newer", "unknown"]),
+])
+async def test_date_order_applies_before_ranked_search_pagination(client, monkeypatch, mode, field, expected):
+    from api.services import archive_service
+    from chatgpt_archive.search import SearchResult, SearchResults
+
+    def ranked(conn, query, *args, limit=20, **kwargs):
+        size = args[2] if len(args) >= 3 else limit
+        rows = [
+            SearchResult(1, "unknown", "Unknown", None, "", 1, update_time=40),
+            SearchResult(2, "older", "Older", 10, "", 0.8),
+            SearchResult(3, "newer", "Newer", 20, "", 0.5, update_time=30),
+        ][:size]
+        return SearchResults(query, len(rows), rows)
+
+    monkeypatch.setattr(archive_service.settings_service, "get_setting", lambda _: "openai")
+    monkeypatch.setattr(archive_service.search_module, f"execute_{mode}_search", ranked)
+    for offset, identifier in enumerate(expected):
+        response = await client.post("/api/search", json={
+            "query": "example", "search_type": mode, "sort_by": field,
+            "order": "asc", "limit": 1, "offset": offset,
+        })
+        assert response.status_code == 200
+        assert [item["conversation_id"] for item in response.json()["items"]] == [identifier]
+        assert response.json()["total"] == 3
+
+
 class TestSearch:
     """Tests for POST /api/search endpoint."""
 

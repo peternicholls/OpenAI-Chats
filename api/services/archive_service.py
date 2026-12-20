@@ -649,7 +649,9 @@ def search_conversations(
     """
     conn = get_connection()
     try:
-        fetch_limit = limit + offset
+        ranked_date_sort = search_type in ("semantic", "hybrid") and sort_by != "relevance"
+        # Use the same ranked candidate window on every date-sorted page.
+        fetch_limit = 100 if ranked_date_sort else limit + offset
 
         if search_type in ("semantic", "hybrid") and settings_service.get_setting("embedding_provider") == "ollama":
             model = local_embeddings.resolve_model(settings_service.get_setting("ollama_model"))
@@ -687,12 +689,15 @@ def search_conversations(
                 order=order,
             )
 
+        if ranked_date_sort:
+            search_module.order_ranked_search_by_date(results, sort_by, order)
+
         items = [
             {
                 "conversation_id": r.openai_id,
                 "title": r.title,
                 "create_time": r.create_time,
-                "update_time": getattr(r, "update_time", None),
+                "update_time": r.update_time,
                 "match_count": r.match_count,
                 "preview": r.preview,
                 "relevance_score": r.relevance_score,
@@ -717,6 +722,9 @@ def get_calendar_period_summary(
     timezone_name: str,
     range_start: str | None = None,
     range_end: str | None = None,
+    *,
+    direction: str | None = None,
+    selected_date: str | None = None,
 ) -> dict:
     """Return a calendar-period summary for date browsing."""
     conn = get_connection()
@@ -728,6 +736,8 @@ def get_calendar_period_summary(
             timezone_name=timezone_name,
             range_start=range_start,
             range_end=range_end,
+            direction=direction,
+            selected_date=selected_date,
         )
     finally:
         conn.close()
@@ -738,6 +748,9 @@ def get_conversations_for_date(
     timezone_name: str,
     limit: int = 20,
     offset: int = 0,
+    *,
+    range_start: str | None = None,
+    range_end: str | None = None,
 ) -> dict:
     """Return paginated date-browse results for a selected local day."""
     conn = get_connection()
@@ -748,6 +761,8 @@ def get_conversations_for_date(
             timezone_name=timezone_name,
             limit=limit,
             offset=offset,
+            range_start=range_start,
+            range_end=range_end,
         )
         tag_map = _load_tag_map(conn, [item["id"] for item in result["items"]])
 

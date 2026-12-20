@@ -212,6 +212,55 @@ class TestDateBrowseEndpoints:
         assert [item["id"] for item in data["items"]] == ["conv-unknown-integration"]
 
 
+async def test_inclusive_range_matches_calendar_and_day(client, env_with_test_db):
+    with db.get_connection(env_with_test_db) as conn:
+        conn.execute("INSERT INTO conversations (openai_id, title) VALUES ('undated', 'Undated')")
+    bounds = {"timezone": "Pacific/Kiritimati", "range_start": "2023-11-15", "range_end": "2023-11-15"}
+    response = await client.get("/api/conversations/calendar", params={
+        **bounds, "period_start": "2023-11-01", "period_unit": "month",
+    })
+    calendar = response.json()
+    assert calendar["unknown_date_count"] == 1
+    assert [day["date"] for day in calendar["days"] if day["has_conversations"]] == ["2023-11-15"]
+    for day in ("2023-11-14", "2023-11-15"):
+        response = await client.get("/api/conversations/by-date", params={**bounds, "date": day})
+        assert response.status_code == 200
+        assert response.json()["total"] == (1 if day == "2023-11-15" else 0)
+    excluded = await client.get("/api/conversations/by-date", params={
+        "timezone": bounds["timezone"], "date": "2023-11-15", "range_end": "2023-11-14",
+    })
+    assert excluded.json()["total"] == 0
+    assert (await client.get("/api/conversations/by-date/unknown")).json()["total"] == 1
+
+
+async def test_adjacent_week_updates_buckets_without_changing_range(client):
+    params = {
+        "period_unit": "week", "timezone": "UTC", "period_start": "2023-11-05",
+        "range_start": "2023-11-14", "selected_date": "2023-11-09",
+    }
+    response = await client.get("/api/conversations/calendar", params={**params, "direction": "next"})
+    assert response.status_code == 200
+    calendar = response.json()
+    assert (calendar["period_start"], calendar["range_start"]) == ("2023-11-12", "2023-11-14")
+    assert calendar["previous_period_start"] == "2023-11-05"
+    assert calendar["next_period_start"] == "2023-11-19"
+    assert any(day["has_conversations"] for day in calendar["days"])
+    assert not any(day["is_selected"] for day in calendar["days"])
+
+
+async def test_list_date_sort_uses_the_named_timestamp(client, env_with_test_db):
+    with db.get_connection(env_with_test_db) as conn:
+        conn.execute("DELETE FROM conversations")
+        conn.executemany("INSERT INTO conversations (openai_id, create_time, update_time) VALUES (?, ?, ?)", [
+            ("started-first", 10, 40), ("started-last", 20, 30), ("unknown", None, None),
+        ])
+    for field, order in [("initiated_date", ["started-last", "started-first", "unknown"]),
+                         ("updated_date", ["started-first", "started-last", "unknown"])]:
+        response = await client.get("/api/conversations", params={"sort_by": field, "order": "desc"})
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()["items"]] == order
+
+
 @pytest.mark.parametrize("order", ["asc", "desc"])
 @pytest.mark.parametrize("tag", [None, "work"])
 async def test_list_all_batches_have_stable_order(client, env_with_test_db, order, tag):

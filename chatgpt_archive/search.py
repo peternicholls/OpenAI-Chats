@@ -52,6 +52,18 @@ class SearchResults:
     results: List[SearchResult] = field(default_factory=list)
 
 
+def order_ranked_search_by_date(results: SearchResults, sort_by: str, order: str) -> None:
+    """Reorder ranked matches using the same date, null, and tie rules as FTS."""
+    if sort_by not in ("initiated_date", "updated_date"):
+        return
+
+    def sort_key(result: SearchResult) -> tuple[bool, float, int]:
+        timestamp = result.create_time if sort_by == "initiated_date" else result.update_time
+        return (timestamp is not None, timestamp or 0.0, result.conversation_id)
+
+    results.results.sort(key=sort_key, reverse=order == "desc")
+
+
 class InvalidQueryError(Exception):
     """Raised when search query syntax is invalid."""
 
@@ -166,6 +178,7 @@ def build_search_query(
     elif sort_by == "updated_date":
         order_by = f"c.update_time {order_clause} {null_handling}, c.id {order_clause}"
 
+    total_column = "COUNT(*) OVER ()" if sort_by in ("initiated_date", "updated_date") else "0"
     sql = f"""
         SELECT 
             c.id as conversation_id,
@@ -175,7 +188,8 @@ def build_search_query(
             c.update_time,
             m.content as first_match_content,
             0 as score,
-            COUNT(*) as match_count
+            COUNT(*) as match_count,
+            {total_column} as total_matches
         FROM messages_fts
         JOIN messages m ON messages_fts.rowid = m.id
         JOIN conversations c ON m.conversation_id = c.id
@@ -277,7 +291,7 @@ def execute_search(
 
     return SearchResults(
         query=query,
-        total_results=len(results),
+        total_results=(rows[0][8] or len(results)) if rows else 0,
         results=results,
     )
 
@@ -286,35 +300,56 @@ def _get_zoneinfo(timezone_name: str) -> ZoneInfo:
     """Resolve a viewer timezone name to a ZoneInfo instance."""
     try:
         return ZoneInfo(timezone_name)
-    except ZoneInfoNotFoundError as exc:
+    except (ValueError, ZoneInfoNotFoundError) as exc:
         raise InvalidQueryError(f"Invalid timezone: '{timezone_name}'") from exc
 
 
 def _parse_local_date(date_str: str) -> date:
     """Parse a YYYY-MM-DD string into a date object."""
     try:
-        return date.fromisoformat(date_str)
+        parsed = date.fromisoformat(date_str)
+        if parsed.isoformat() != date_str:
+            raise ValueError("Expected YYYY-MM-DD")
+        return parsed
     except ValueError as exc:
         raise InvalidQueryError(f"Invalid date format: '{date_str}'. Use YYYY-MM-DD.") from exc
 
 
-def _local_day_bounds(selected_date: str, timezone_name: str) -> tuple[float, float]:
+def _parse_date_range(start: str | None, end: str | None) -> tuple[date | None, date | None]:
+    lower = _parse_local_date(start) if start is not None else None
+    upper = _parse_local_date(end) if end is not None else None
+    if lower is not None and upper is not None and lower > upper:
+        raise InvalidQueryError("range_start must be on or before range_end")
+    return lower, upper
+
+
+def _local_day_bounds(day: date, zone: ZoneInfo) -> tuple[float, float]:
     """Return UTC timestamp bounds for a local day using the viewer timezone."""
-    day = _parse_local_date(selected_date)
-    zone = _get_zoneinfo(timezone_name)
-
     start_local = datetime.combine(day, time.min, tzinfo=zone)
-    end_local = start_local + timedelta(days=1)
-
-    return start_local.timestamp(), end_local.timestamp()
+    start = start_local.timestamp()
+    if day == date.max:
+        return start, start + 86400
+    return start, (start_local + timedelta(days=1)).timestamp()
 
 
 def _period_end_date(period_unit: str, period_start: date) -> date:
     """Return the inclusive end date for the requested visible period."""
     if period_unit == "week":
-        return period_start + timedelta(days=6)
+        return period_start + timedelta(days=min(6, (date.max - period_start).days))
     if period_unit == "month":
         return date(period_start.year, period_start.month, monthrange(period_start.year, period_start.month)[1])
+    raise InvalidQueryError("period_unit must be 'month' or 'week'")
+
+
+def _adjacent_period_start(unit: str, start: date, step: int) -> date | None:
+    try:
+        if unit == "week":
+            return start + timedelta(weeks=step)
+        if unit == "month":
+            year, month = divmod(start.year * 12 + start.month - 1 + step, 12)
+            return date(year, month + 1, 1)
+    except (OverflowError, ValueError):
+        return None
     raise InvalidQueryError("period_unit must be 'month' or 'week'")
 
 
@@ -332,6 +367,24 @@ def _build_conversation_summary(row: sqlite3.Row) -> dict:
     }
 
 
+# SQLite REAL affinity still permits malformed text and out-of-range numbers.
+# Only numeric timestamps with a representable UTC date belong to dated buckets.
+_MIN_DATE_TIMESTAMP = int(datetime.combine(date.min, time.min, tzinfo=timezone.utc).timestamp())
+_MAX_DATE_TIMESTAMP = int(datetime.combine(date.max, time.min, tzinfo=timezone.utc).timestamp()) + 86400
+_UNKNOWN_INITIATED_DATE = (
+    "create_time IS NULL OR typeof(create_time) NOT IN ('integer', 'real') "
+    "OR create_time < ? OR create_time >= ?"
+)
+_DATE_TIMESTAMP_BOUNDS = (_MIN_DATE_TIMESTAMP, _MAX_DATE_TIMESTAMP)
+
+
+def _count_unknown_dates(conn: sqlite3.Connection) -> int:
+    return conn.execute(
+        f"SELECT COUNT(*) FROM conversations WHERE {_UNKNOWN_INITIATED_DATE}",
+        _DATE_TIMESTAMP_BOUNDS,
+    ).fetchone()[0]
+
+
 def get_calendar_period_summary(
     conn: sqlite3.Connection,
     period_unit: str,
@@ -339,22 +392,34 @@ def get_calendar_period_summary(
     timezone_name: str,
     range_start: str | None = None,
     range_end: str | None = None,
+    *,
+    direction: str | None = None,
+    selected_date: str | None = None,
 ) -> dict:
     """Return local-date conversation counts for a visible calendar period."""
     period_start_date = _parse_local_date(period_start)
+    if direction is not None:
+        if direction not in ("previous", "next"):
+            raise InvalidQueryError("direction must be 'previous' or 'next'")
+        adjacent = _adjacent_period_start(period_unit, period_start_date, -1 if direction == "previous" else 1)
+        if adjacent is None:
+            raise InvalidQueryError("Adjacent period is outside the supported date range")
+        period_start_date = adjacent
     period_end_date = _period_end_date(period_unit, period_start_date)
     zone = _get_zoneinfo(timezone_name)
 
-    range_start_date = _parse_local_date(range_start) if range_start else None
-    range_end_date = _parse_local_date(range_end) if range_end else None
-
-    utc_start = datetime.combine(period_start_date, time.min, tzinfo=zone).timestamp()
-    utc_end = datetime.combine(period_end_date + timedelta(days=1), time.min, tzinfo=zone).timestamp()
-
-    rows = conn.execute(
-        "SELECT create_time FROM conversations WHERE create_time IS NOT NULL AND create_time >= ? AND create_time < ?",
-        (utc_start, utc_end),
-    ).fetchall()
+    range_start_date, range_end_date = _parse_date_range(range_start, range_end)
+    selected = _parse_local_date(selected_date) if selected_date is not None else None
+    visible_start = max(period_start_date, range_start_date or period_start_date)
+    visible_end = min(period_end_date, range_end_date or period_end_date)
+    rows = []
+    if visible_start <= visible_end:
+        utc_start = max(_MIN_DATE_TIMESTAMP, _local_day_bounds(visible_start, zone)[0])
+        utc_end = min(_MAX_DATE_TIMESTAMP, _local_day_bounds(visible_end, zone)[1])
+        rows = conn.execute(
+            "SELECT create_time FROM conversations WHERE create_time >= ? AND create_time < ?",
+            (utc_start, utc_end),
+        ).fetchall()
 
     counts = {
         (period_start_date + timedelta(days=offset)).isoformat(): 0
@@ -362,18 +427,14 @@ def get_calendar_period_summary(
     }
 
     for row in rows:
-        local_date = datetime.fromtimestamp(row["create_time"], tz=timezone.utc).astimezone(zone).date()
-        if range_start_date and local_date < range_start_date:
+        try:
+            local_date = datetime.fromtimestamp(row["create_time"], tz=zone).date()
+        except (OverflowError, ValueError, OSError):
             continue
-        if range_end_date and local_date > range_end_date:
-            continue
-        key = local_date.isoformat()
-        if key in counts:
-            counts[key] += 1
+        if visible_start <= local_date <= visible_end:
+            counts[local_date.isoformat()] += 1
 
-    unknown_date_count = conn.execute(
-        "SELECT COUNT(*) FROM conversations WHERE create_time IS NULL"
-    ).fetchone()[0]
+    unknown_date_count = _count_unknown_dates(conn)
 
     days = []
     for day_str, conversation_count in counts.items():
@@ -388,15 +449,19 @@ def get_calendar_period_summary(
                 "date": day_str,
                 "conversation_count": conversation_count,
                 "has_conversations": conversation_count > 0,
-                "is_selected": False,
+                "is_selected": in_range and day_date == selected,
                 "is_in_range": in_range if (range_start_date or range_end_date) else False,
             }
         )
 
+    previous = _adjacent_period_start(period_unit, period_start_date, -1)
+    following = _adjacent_period_start(period_unit, period_start_date, 1)
     return {
         "period_unit": period_unit,
         "period_start": period_start_date.isoformat(),
         "period_end": period_end_date.isoformat(),
+        "previous_period_start": previous.isoformat() if previous else None,
+        "next_period_start": following.isoformat() if following else None,
         "timezone": timezone_name,
         "range_start": range_start_date.isoformat() if range_start_date else None,
         "range_end": range_end_date.isoformat() if range_end_date else None,
@@ -405,15 +470,38 @@ def get_calendar_period_summary(
     }
 
 
+def _validate_date_page(limit: int, offset: int) -> None:
+    if limit < 1:
+        raise InvalidQueryError("limit must be at least 1")
+    if offset < 0:
+        raise InvalidQueryError("offset must be at least 0")
+
+
 def get_conversations_for_date(
     conn: sqlite3.Connection,
     selected_date: str,
     timezone_name: str,
     limit: int = 20,
     offset: int = 0,
+    *,
+    range_start: str | None = None,
+    range_end: str | None = None,
 ) -> dict:
-    """Return a deterministically ordered page of conversations for one local day."""
-    utc_start, utc_end = _local_day_bounds(selected_date, timezone_name)
+    """Page by initiated date, then updated date, then public ID for ties."""
+    _validate_date_page(limit, offset)
+    day = _parse_local_date(selected_date)
+    zone = _get_zoneinfo(timezone_name)
+    lower, upper = _parse_date_range(range_start, range_end)
+    result = {
+        "selected_date": selected_date, "timezone": timezone_name,
+        "total": 0, "offset": offset, "limit": limit, "items": [],
+    }
+    if (lower and day < lower) or (upper and day > upper):
+        return result
+
+    utc_start, utc_end = _local_day_bounds(day, zone)
+    utc_start = max(utc_start, _MIN_DATE_TIMESTAMP)
+    utc_end = min(utc_end, _MAX_DATE_TIMESTAMP)
 
     total = conn.execute(
         "SELECT COUNT(*) FROM conversations WHERE create_time IS NOT NULL AND create_time >= ? AND create_time < ?",
@@ -434,11 +522,8 @@ def get_conversations_for_date(
     ).fetchall()
 
     return {
-        "selected_date": selected_date,
-        "timezone": timezone_name,
+        **result,
         "total": total,
-        "offset": offset,
-        "limit": limit,
         "items": [_build_conversation_summary(row) for row in rows],
     }
 
@@ -448,22 +533,21 @@ def get_unknown_date_group(
     limit: int = 20,
     offset: int = 0,
 ) -> dict:
-    """Return a deterministically ordered page of conversations lacking initiated dates."""
-    total = conn.execute(
-        "SELECT COUNT(*) FROM conversations WHERE create_time IS NULL"
-    ).fetchone()[0]
+    """Page undated conversations by update time, then public ID for ties."""
+    _validate_date_page(limit, offset)
+    total = _count_unknown_dates(conn)
 
     rows = conn.execute(
-        """
-        SELECT c.id, c.openai_id, c.title, c.create_time, c.update_time,
+        f"""
+        SELECT c.id, c.openai_id, c.title, NULL as create_time, c.update_time,
                c.model_slug, c.is_favorite,
                (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id) as message_count
         FROM conversations c
-        WHERE c.create_time IS NULL
+        WHERE {_UNKNOWN_INITIATED_DATE}
         ORDER BY c.update_time DESC NULLS LAST, c.openai_id ASC
         LIMIT ? OFFSET ?
         """,
-        (limit, offset),
+        (*_DATE_TIMESTAMP_BOUNDS, limit, offset),
     ).fetchall()
 
     return {
@@ -764,16 +848,18 @@ def _vec_semantic_search(
             c.title,
             c.create_time,
             m.content,
-            m.id as message_id
+            m.id as message_id,
+            c.update_time
         FROM messages m
         JOIN conversations c ON m.conversation_id = c.id
         WHERE m.id IN ({placeholders})
         {date_filter}
-        ORDER BY c.update_time DESC
     """
 
     cursor = conn.execute(sql, message_ids + date_params)
     rows = cursor.fetchall()
+    # Keep the nearest message per conversation before applying the candidate limit.
+    rows.sort(key=lambda row: (distances[row[5]], row[5]))
 
     # Group by conversation, pick best match
     seen_conversations = {}
@@ -781,7 +867,7 @@ def _vec_semantic_search(
         conv_id = row[0]
         if conv_id not in seen_conversations:
             msg_id = row[5]
-            distance = distances.get(msg_id, 999)
+            distance = distances[msg_id]
             content = row[4] or ""
             preview = content[:200] + "..." if len(content) > 200 else content
 
@@ -793,6 +879,7 @@ def _vec_semantic_search(
                 preview=preview,
                 relevance_score=round(1.0 / (1.0 + distance), 4),
                 match_count=1,
+                update_time=row[6],
             )
 
     results = list(seen_conversations.values())[:limit]
@@ -851,7 +938,8 @@ def _fallback_semantic_search(
             c.openai_id,
             c.title,
             c.create_time,
-            m.content
+            m.content,
+            c.update_time
         FROM {embedding_table} e
         JOIN messages m ON e.message_id = m.id
         JOIN conversations c ON m.conversation_id = c.id
@@ -900,6 +988,7 @@ def _fallback_semantic_search(
                 preview=preview,
                 relevance_score=round(similarity, 4),
                 match_count=1,
+                update_time=row[7],
             )
 
         if len(seen_conversations) >= limit:

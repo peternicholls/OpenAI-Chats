@@ -28,6 +28,7 @@ from api.models.responses import (
     UnknownDateGroupResponse,
 )
 from api.services import archive_service
+from chatgpt_archive.search import InvalidQueryError
 
 router = APIRouter(tags=["Conversations"])
 logger = logging.getLogger(__name__)
@@ -78,6 +79,8 @@ async def get_conversation_calendar(
     timezone: str = Query(...),
     range_start: str | None = Query(None),
     range_end: str | None = Query(None),
+    direction: str | None = Query(None),
+    selected_date: str | None = Query(None),
 ) -> CalendarPeriodResponse:
     """Return calendar day buckets for a visible local period."""
     try:
@@ -87,6 +90,8 @@ async def get_conversation_calendar(
             timezone=timezone,
             range_start=range_start,
             range_end=range_end,
+            direction=direction,
+            selected_date=selected_date,
         )
     except ValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -98,8 +103,12 @@ async def get_conversation_calendar(
             timezone_name=request.timezone,
             range_start=request.range_start,
             range_end=request.range_end,
+            direction=request.direction,
+            selected_date=request.selected_date,
         )
         return CalendarPeriodResponse(**result)
+    except InvalidQueryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("Failed to fetch conversation calendar")
         raise HTTPException(status_code=500, detail="Internal server error") from exc
@@ -109,6 +118,8 @@ async def get_conversation_calendar(
 async def get_conversations_by_date(
     date: str = Query(...),
     timezone: str = Query(...),
+    range_start: str | None = Query(None),
+    range_end: str | None = Query(None),
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> DateBrowseResponse:
@@ -117,6 +128,8 @@ async def get_conversations_by_date(
         request = DateBrowseDayRequest(
             date=date,
             timezone=timezone,
+            range_start=range_start,
+            range_end=range_end,
             limit=limit,
             offset=offset,
         )
@@ -129,6 +142,8 @@ async def get_conversations_by_date(
             timezone_name=request.timezone,
             limit=request.limit,
             offset=request.offset,
+            range_start=request.range_start,
+            range_end=request.range_end,
         )
         return DateBrowseResponse(**result)
     except Exception as exc:

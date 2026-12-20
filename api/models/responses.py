@@ -333,6 +333,8 @@ class CalendarPeriodResponse(BaseModel):
     period_unit: str = Field(..., description="month or week")
     period_start: str = Field(..., description="Inclusive period start")
     period_end: str = Field(..., description="Inclusive period end")
+    previous_period_start: str | None = Field(None, description="Start of the previous period")
+    next_period_start: str | None = Field(None, description="Start of the next period")
     timezone: str = Field(..., description="Viewer IANA timezone")
     range_start: str | None = Field(None, description="Optional filter range start")
     range_end: str | None = Field(None, description="Optional filter range end")

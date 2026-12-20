@@ -164,7 +164,7 @@ List conversations with message counts and pagination.
 
 **Args**:
 - `conn`: Database connection
-- `sort_by`: Field to sort by: 'date', 'title', 'messages'
+- `sort_by`: `initiated_date` (`date` is a compatibility alias), `updated_date`, `title`, or `messages`.
 - `order`: Sort order: 'asc' or 'desc'
 - `limit`: Maximum number of results
 - `offset`: Number of results to skip (pagination)
@@ -700,7 +700,19 @@ conn.close()
 
 ### Web API Note
 
-This repository now ships a dedicated FastAPI backend in [api](/Users/peternicholls/Dev/OpenAI-Chats/api). If you want an HTTP interface over the archive, prefer using the built-in API instead of treating the Flask example as a current reference.
+Use the dedicated FastAPI backend in [api](../api/) for HTTP integrations.
+
+| Endpoint | Date behavior |
+|---|---|
+| `GET /api/conversations/calendar` | Provide `period_unit=month` or `week`, `period_start` (`YYYY-MM-DD`), and `timezone` (IANA name). Returns initiated-date counts, `previous_period_start`, `next_period_start`, and `unknown_date_count`. Optionally pass `direction=previous` or `next` relative to `period_start`, and `selected_date` to mark a visible in-range day. |
+| `GET /api/conversations/by-date` | Provide `date` and `timezone`. Use `limit` (1–100, default 20) and `offset` (default 0) to page the selected initiated-date bucket. An out-of-range selected date returns an empty page. |
+| `GET /api/conversations/by-date/unknown` | Pages conversations without a usable initiated date. Uses the same pagination parameters but does not take dates or a time zone. |
+| `GET /api/conversations` | Accepts `sort_by=initiated_date` (alias `date`) or `sort_by=updated_date`, with `order=asc` or `desc`. |
+| `POST /api/search` | Accepts `sort_by=relevance` (default), `initiated_date`, or `updated_date`, and `order=asc` or `desc`. Date ordering is applied before pagination. Semantic and hybrid date ordering reorders up to 100 relevance-ranked candidates; it does not broaden the semantic match set to the whole archive. |
+
+Calendar and day requests accept either or both of `range_start` and `range_end`. Each supplied bound includes the entire day in `timezone`; an omitted bound is unbounded. Invalid dates, invalid time zones, and reversed ranges return HTTP 400. Range filtering never changes unknown-date results. Outside date mode, date sorts order stored timestamps, with missing values first for ascending order and last for descending order.
+
+See the [OpenAPI contract](../specs/010-browse-by-date/contracts/date-browsing.openapi.yaml) for request and response fields.
 
 ---
 

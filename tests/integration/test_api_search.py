@@ -111,6 +111,21 @@ async def test_full_stops_preserve_keyword_search_results(client):
     assert empty.json()["detail"] == "Search query contains no valid search terms"
 
 
+async def test_keyword_date_sort_keeps_full_total_across_pages(client):
+    for order in ("asc", "desc"):
+        first = await client.post("/api/search", json={
+            "query": "Python OR hello", "sort_by": "initiated_date", "order": order, "limit": 1,
+        })
+        second = await client.post("/api/search", json={
+            "query": "Python OR hello", "sort_by": "initiated_date", "order": order, "limit": 1, "offset": 1,
+        })
+        assert first.status_code == second.status_code == 200
+        page_one, page_two = first.json(), second.json()
+        assert page_one["total"] == page_two["total"] >= 2
+        x, y = page_one["items"][0]["create_time"], page_two["items"][0]["create_time"]
+        assert (x < y) if order == "asc" else (x > y)
+
+
 async def test_semantic_search_receives_raw_dotted_query(client, monkeypatch):
     from api.services import archive_service
     from chatgpt_archive.search import SearchResults

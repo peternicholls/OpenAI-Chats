@@ -7,8 +7,10 @@ from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
 
+import pytest
 from click.testing import CliRunner
 
+from chatgpt_archive import db
 from chatgpt_archive.cli import main
 
 
@@ -132,6 +134,96 @@ class TestCLI:
             assert output["status"] == "success"
             assert "conversations_imported" in output
             assert output["conversations_imported"] == 1
+
+
+@pytest.fixture
+def date_browse_cli(tmp_path):
+    database = tmp_path / "dates.db"
+    with closing(db.init_db(database)) as conn, conn:
+        for openai_id, created, updated in [
+            ("unknown", None, None),
+            ("updated-first", 1700000000, 1700100000),
+            ("initiated-first", 1700000300, 1700000400),
+        ]:
+            cursor = conn.execute(
+                "INSERT INTO conversations (openai_id, title, create_time, update_time) VALUES (?, ?, ?, ?)",
+                (openai_id, openai_id, created, updated),
+            )
+            if created is not None:
+                conn.execute(
+                    "INSERT INTO messages (conversation_id, openai_id, author_role, content) VALUES (?, ?, ?, ?)",
+                    (cursor.lastrowid, f"msg-{openai_id}", "user", "date search fixture"),
+                )
+
+    def invoke(*args, json_output=True):
+        flags = ["--json"] if json_output else []
+        return CliRunner().invoke(main, ["--db", str(database), *flags, *args])
+
+    return invoke
+
+
+def test_browse_date_local_day_and_calendar(date_browse_cli):
+    zone = ("--timezone", "Asia/Tokyo")
+    result = date_browse_cli("browse-date", "2023-11-15", *zone, "--limit", "1", "--offset", "1")
+    assert result.exit_code == 0, result.output
+    page = json.loads(result.stdout)
+    assert (page["total"], page["offset"], page["limit"]) == (2, 1, 1)
+    assert [item["id"] for item in page["items"]] == ["updated-first"]
+
+    result = date_browse_cli("browse-date", "2023-11-13", *zone, "--period", "week")
+    assert result.exit_code == 0, result.output
+    calendar = json.loads(result.stdout)
+    assert calendar["timezone"] == "Asia/Tokyo"
+    assert [(day["date"], day["conversation_count"]) for day in calendar["days"] if day["has_conversations"]] == [
+        ("2023-11-15", 2)
+    ]
+    assert calendar["unknown_date_count"] == 1
+
+
+def test_browse_date_unknown_group(date_browse_cli):
+    result = date_browse_cli("browse-date", "--unknown")
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.stdout)
+    assert [item["id"] for item in data["items"]] == ["unknown"]
+    assert data["items"][0]["create_time"] is None
+
+    result = date_browse_cli("browse-date", "--unknown", json_output=False)
+    assert result.exit_code == 0, result.output
+    assert "Unknown date" in result.stdout and "ID: unknown" in result.stdout
+
+
+@pytest.mark.parametrize("command, item_key", [
+    (["list"], "conversations"),
+    (["search", "fixture"], "results"),
+])
+def test_cli_date_sort(date_browse_cli, command, item_key):
+    for field, expected in [("initiated_date", "initiated-first"), ("updated_date", "updated-first")]:
+        result = date_browse_cli(*command, "--sort", field, "--limit", "1")
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)[item_key][0]["id"] == expected
+
+
+def test_search_date_sort_respects_order_and_requires_keyword_mode(date_browse_cli):
+    result = date_browse_cli("search", "fixture", "--sort", "updated_date", "--order", "asc")
+    assert result.exit_code == 0, result.output
+    assert [item["id"] for item in json.loads(result.stdout)["results"]] == [
+        "initiated-first", "updated-first",
+    ]
+
+    result = date_browse_cli("search", "fixture", "--sort", "updated_date", "--semantic")
+    assert result.exit_code == 2
+    assert "only supported for keyword search" in result.stderr
+
+
+@pytest.mark.parametrize("args, message", [
+    (["2023-11-15", "--unknown"], "--unknown"),
+    (["2023-11-15", "--timezone", "Not/A_Timezone"], "Invalid timezone"),
+    (["20231115"], "YYYY-MM-DD"),
+])
+def test_browse_date_rejects_invalid_input(date_browse_cli, args, message):
+    result = date_browse_cli("browse-date", *args)
+    assert result.exit_code == 2
+    assert message in result.stderr
 
 
 class TestCommandAliases:
