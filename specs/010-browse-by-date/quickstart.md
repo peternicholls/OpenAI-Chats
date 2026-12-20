@@ -152,3 +152,33 @@ The direct API timing used `America/Los_Angeles` and the May 2026 range, and doe
 7. Open a chat from a later loaded page in each source view. Confirm return restores filters, loaded position and collapsed groups. Test direct links and rejected external return targets.
 8. Verify sidebar chats without updated timestamps appear in the final Unknown date group. Check that groups spanning page boundaries remain together.
 9. Check the calendar with zero-count days, cross-year ranges, keyboard navigation and non-colour selection indicators. Verify preview absence does not show an excerpt.
+
+## Design decision acceptance matrix
+
+These checks cover the answers recorded in the specification’s decision trace. Use the [Phase 8 verification record](#phase-8-verification) to see which checks ran.
+
+| Decisions | Acceptance check | Tasks |
+|---|---|---|
+| Q1–Q4 | Verify split layout, daily counts, selected-day results, existing time metadata and optional generated third line. | T050–T052, T057–T058, T064 |
+| Q5–Q8 | Apply a range over several days. Verify it replaces the day view, keeps the calendar visible, and orders days and chats newest first with stable ties. Confirm exact membership across all pages with inclusive bounds, each one-sided range, and a day split across pages. | T053–T058 |
+| Q9–Q10 | Navigate with arrow icons and separate month/year dropdowns. Check distinct selection and range cues. | T050–T052 |
+| Q11–Q13 | Apply typed bounds with Apply, including either open bound. Check that reversed typed bounds show an error. Select two dates in range mode and verify immediate application. | T050–T052 |
+| Q14–Q16 | Check stacked mobile layout and operate the calendar collapse with the keyboard, checking visible focus. Verify missing previews omit line three and available previews occupy one truncated line. | T057–T058, T063–T064 |
+| Q17–Q20 | Open a chat in the current page from date browsing, search and sidebar. Check title alignment, slender button below it, source label and restored URL, filters, loaded position, group state and scroll. Check Conversations fallback for direct and unsafe links. | T061–T062 |
+| Q21–Q25 | Refresh a saved URL with a visible month different from the selected date, browse away from a selected day or range, and press Today. Check selection remains and the right heading names the selection. | T050–T052 |
+| Q26–Q29 | Verify empty days cannot open results, badges appear beneath populated dates only, dates remain unboxed and five subtle app-palette shades indicate activity without a legend. | T050–T051 |
+| Q30–Q33 | Pick reversed boundaries across years, including empty dates. Verify normalization, Clear range and replacement by a populated-day click. | T050–T052 |
+| Q34–Q38 | Open Unknown date beneath the calendar and confirm the count remains independent of the active range. Verify all groups start expanded, heading clicks toggle them, state survives navigation, and labels follow Today, Yesterday, recent weekdays and full dates. | T057–T060 |
+| Q39–Q42 | Verify sidebar grouping and time use updated date, date browsing uses started date, sidebar rows show title/time/optional preview, and the active chat has a subtle background. | T059–T060 |
+
+## Phase 8 verification
+
+| Tasks | Observed evidence |
+|---|---|
+| T050–T052 | The calendar component check initially failed because clicking an empty day invoked the selection callback in normal mode. It passes with normal-mode empty dates disabled and count badges omitted for empty dates. |
+| T053–T054 | The three range API cases initially returned HTTP 404. With the endpoint implemented, all three pass. Fixtures cover both inclusive endpoints, each one-sided range, undated rows and tied timestamps across pages. |
+| T055–T056, T063–T064 | Playwright exercised an empty boundary in each of two years, reversed endpoint normalization, keyboard-operated collapse at 390 px, exact rendering of two fetched pages in one date group, and URL restoration on refresh. |
+| T057–T060 | Component checks exercise supplied generated preview text, sidebar grouping across pages, the final Unknown date group, collapse and the active row. |
+| T061–T062 | Playwright verified the labelled return from Date Browse, Search and the sidebar, with the selected day and the Search URL restored. Search was opened on a later results page with a date filter and a non-default mode and sort. Direct-link fallback and rejection of a protocol-relative destination passed. Visual placement and full scroll restoration still need the walkthrough. |
+| T065 | Focused Python checks passed, including 73 API/core tests and 21 integration tests. Vitest passed 241 tests on Node 22. TypeScript and the production build passed. Playwright passed 20 tests, with the opt-in punctuation fixture test skipped. The integration tests load their shared fixtures explicitly with `-p tests.api.conftest`. The isolated Docker Compose API and web images built, and the date page and range route returned HTTP 200 through nginx after restarting the isolated proxy following container recreation. |
+| T065 visual validation | Pending. Computer-use access to VS Code Insiders was denied. Use the built-in VS Code browser at both desktop and mobile viewport sizes to complete the visual walkthrough. The running local fixture uses `http://127.0.0.1:3030/date?period=2026-12-01`. |

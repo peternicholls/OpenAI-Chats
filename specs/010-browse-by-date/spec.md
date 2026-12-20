@@ -159,7 +159,7 @@ As a reader, I can scan a compact list beside a fast calendar, collapse individu
 1. Given the date page opens without saved state, the calendar shows the current local month with no selected day and the right column says “Select a date with conversations”.
 2. Given a populated day is selected, the right column identifies the date and shows compact, unboxed chat rows, latest started first. Each row shows the title and existing time metadata on its first two lines and one truncated generated preview on the third line when available. Without a generated preview the third line is omitted.
 3. Given a range is applied, the heading identifies the range and all matching chats appear in collapsible day groups, newest day first and latest started first within each day. Clicking a populated day replaces the range with that day. Unknown dates remain accessible through the link beneath the calendar.
-4. Given a chat is opened from any list, its title remains left aligned and a slender destination-labelled return button appears below it. Returning restores that source’s state and position. A direct link defaults to “Conversations”.
+4. Given a chat is opened from any list, its title remains left aligned and a slender destination-labelled return button appears below it. Returning restores that source’s state and position. A direct link defaults to “Conversations”. Opening a chat stays in the current page. The button names the source, such as “Browse by date”, “Search results” or “Conversations”.
 
 ### User Story 6 — Navigate the compact calendar (P1)
 
@@ -179,7 +179,7 @@ As a reader, I can scan recently updated conversations in the sidebar using the 
 
 **Acceptance scenarios**
 
-1. Sidebar groups use last updated local date. Browse by date uses started local date. Rows show the grouping time and an optional one-line generated preview.
+1. Sidebar groups use last updated local date. Browse by date uses started local date. Rows show the title, grouping time and an optional one-line generated preview, using tighter spacing than the right column.
 2. Both lists start with groups expanded. Clicking anywhere on a day heading toggles it, with a subtle chevron and count. Each group’s state is retained during navigation within the view.
 3. Group headings use Today, Yesterday, weekday names for the preceding seven days, then full dates. The active sidebar chat has a subtle accent background.
 4. The layout remains usable at narrow widths and supports keyboard interaction and visible focus.
@@ -203,3 +203,52 @@ Generated-preview creation, storage, refresh, cost and backend integration mecha
 - **FR-029**: Use Today, Yesterday, weekday names for days two through seven days ago, and full dates for older days. Apply the same labels in both views.
 - **FR-030**: Keep the chat title left aligned and place a slender destination-labelled return button below it. Restore the originating URL, filters, loaded position, expanded groups and scroll position. Direct links return to Conversations. Accept only safe internal destinations.
 - **FR-031**: Preserve visible month and selection or range in the URL on refresh. Stack the calendar and results on narrow screens with a collapsible calendar and keyboard-accessible controls.
+
+### Decision trace from the design discussion
+
+The entries below record the agreed answers in question order. The screenshot supplied before Q34 is a reference for spacing and date headings. Both lists retain the compact two/three-line presentation.
+
+| Question | Agreed behavior |
+|---|---|
+| Q1 | Keep the existing split layout with a fast calendar and daily chat counts. |
+| Q2 | Selecting a day displays that day’s chats in the right column. |
+| Q3 | Add a generated preview as a third line. Defer backend mechanics. |
+| Q4 | Keep the existing time metadata on line two. |
+| Q5 | An applied range overrides single-day results and shows all matching chats grouped by day. |
+| Q6 | Keep the calendar visible with the range highlighted. A populated-day click replaces the range. |
+| Q7 | Order chats within each day by latest started first. |
+| Q8 | Order day groups newest first. |
+| Q9 | Provide previous/next month navigation and a month/year picker. |
+| Q10 | Use colour for activity and selection, with distinct selection cues. |
+| Q11 | Support both From/To fields and calendar range selection. |
+| Q12 | Enter explicit Select range mode before choosing two calendar dates. |
+| Q13 | Apply a calendar range immediately after the second date. Typed bounds use Apply. |
+| Q14 | Keep two columns where space permits, then stack with a collapsible calendar on mobile. |
+| Q15 | Omit the third line when no generated preview exists. |
+| Q16 | Truncate the generated preview to one line. |
+| Q17 | Open chats in the current page and restore browsing position on return. |
+| Q18 | Place a slender return button below the left-aligned chat title, in the breadcrumb position. |
+| Q19 | Direct links use Conversations as the return destination. |
+| Q20 | Name the actual source view on the button, including Search results for search. |
+| Q21 | Preserve the calendar month and selection or range in the URL across refresh. |
+| Q22 | Keep the selected date and its results when browsing another month. |
+| Q23 | Show the selected date or range at the top of the right column. |
+| Q24 | Provide Today to return the calendar to the current month. |
+| Q25 | Today preserves the existing selection. |
+| Q26 | Empty dates are not clickable in normal day mode. |
+| Q27 | Put a small count badge beneath each populated date. Keep dates unboxed and the calendar elegant and slightly more compact. |
+| Q28 | Extend the existing app palette. |
+| Q29 | Use five subtle shades as an activity indication. Users need no matching scale or legend. |
+| Q30 | Allow ranges across months and years. |
+| Q31 | Automatically reorder reversed calendar endpoints. |
+| Q32 | Allow empty days as range boundaries in Select range mode. |
+| Q33 | Provide both Clear range and replacement by clicking a populated day. |
+| Q34 | Put an Unknown date link and count beneath the calendar. |
+| Q35 | Start all day groups expanded in both lists. |
+| Q36 | Remember each group’s expanded/collapsed state during navigation within the view. |
+| Q37 | Clicking anywhere on the heading toggles the group. Show a subtle chevron and count. |
+| Q38 | Use Today, Yesterday, weekday names for the preceding seven days, then full dates. |
+| Q39 | Group the left sidebar by last updated date. The calendar uses started date. |
+| Q40 | Use compact title, time and optional generated-preview rows in the sidebar too, with tighter spacing. |
+| Q41 | Show the timestamp used for grouping in each row. |
+| Q42 | Use a clean, subtle accent background for the active sidebar chat. |

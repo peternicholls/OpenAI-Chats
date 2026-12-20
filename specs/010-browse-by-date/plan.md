@@ -161,7 +161,7 @@ Principles I and II remain satisfied through shared read models and thin adapter
 
 ### Range result data
 
-The planned additive `GET /api/conversations/by-range` contract returns paginated dated summaries in stable descending started-time order. This supports open-ended ranges without fetching each calendar day separately. Group loaded pages by viewer-local day and merge a day across page boundaries. Unknown dates remain separate. The contract is a planning artifact and the endpoint is not implemented by this cycle.
+The additive `GET /api/conversations/by-range` contract returns paginated dated summaries in stable descending started-time order. This supports open-ended ranges without fetching each calendar day separately. Group loaded pages by viewer-local day and merge a day across page boundaries. Unknown dates remain separate.
 
 ### Restoration and pagination
 

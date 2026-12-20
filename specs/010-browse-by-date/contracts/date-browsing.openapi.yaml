@@ -363,10 +363,16 @@ components:
             $ref: "#/components/schemas/ConversationSummary"
     DateRangeResponse:
       type: object
-      required: [ timezone, total, offset, limit, items ]
+      required: [ timezone, range_start, range_end, total, offset, limit, items ]
       properties:
         timezone:
           type: string
+        range_start:
+          type: [string, 'null']
+          format: date
+        range_end:
+          type: [string, 'null']
+          format: date
         total:
           type: integer
         offset:
