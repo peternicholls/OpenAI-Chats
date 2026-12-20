@@ -1,6 +1,6 @@
 # OpenAI-Chats Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-18
+Auto-generated from all feature plans. Last updated: 2026-12-20
 
 ## Active Technologies
 
@@ -15,6 +15,7 @@ Auto-generated from all feature plans. Last updated: 2026-12-18
 - React 19 with TypeScript
 - Tailwind CSS + shadcn/ui components
 - date-fns + react-day-picker for date filters and calendar interactions
+- TanStack Query v5 and TanStack Virtual v3 for query caching and virtualized lists
 - vitest + testing-library for unit tests
 - Playwright for E2E tests
 
@@ -88,6 +89,7 @@ docker-compose up -d
 - Server components by default, 'use client' for interactivity
 
 ## Recent Changes
+- **008-fix-browse-search**: Planned bounded loading for the home-page All view and full-stop handling in the shared FTS5 keyword search path
 
 - **007-incremental-archive-import**: Planned local ZIP/folder refresh with an atomic SQLite merge and committed delta counts on existing import surfaces
 - **005-browse-by-date**: Planned separate date-browsing mode with local-timezone calendar bucketing
