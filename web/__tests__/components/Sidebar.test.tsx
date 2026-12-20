@@ -102,6 +102,34 @@ describe('Sidebar', () => {
 })
 
 describe('DateBrowsePage', () => {
+    it('keeps the sidebar and explicit return link usable when session storage is blocked', () => {
+        const storage = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+            throw new DOMException('Storage is blocked', 'SecurityError')
+        })
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+        try {
+            mockPathname = '/search'
+            mockSearchParams = new URLSearchParams('q=release')
+            const sidebar = render(<Sidebar />, { wrapper: createWrapper() })
+            expect(screen.getByRole('link', { name: /browse by date/i })).toHaveAttribute('href', '/date?returnTo=%2Fsearch%3Fq%3Drelease')
+            sidebar.unmount()
+
+            mockPathname = '/date'
+            mockSearchParams = new URLSearchParams('returnTo=%2Fsearch%3Fq%3Drelease')
+            const datePage = render(<DateBrowsePage />)
+            expect(screen.getByRole('link', { name: /back to search/i })).toHaveAttribute('href', '/search?q=release')
+            datePage.unmount()
+
+            mockSearchParams = new URLSearchParams()
+            render(<DateBrowsePage />)
+            expect(screen.getByRole('link', { name: /back to conversations/i })).toHaveAttribute('href', '/')
+        } finally {
+            storage.mockRestore()
+            warning.mockRestore()
+        }
+    })
+
     it('renders the functional date browsing view', () => {
         mockPathname = '/date'
         mockSearchParams = new URLSearchParams('returnTo=%2Fsearch%3Fq%3Drelease')

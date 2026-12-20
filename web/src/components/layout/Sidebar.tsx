@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense, useEffect } from "react";
 import { CalendarDays, ArrowLeft, ArrowRight, Download, HelpCircle, MessageSquare, Settings, Upload, X } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { buildBrowseLocation, DATE_BROWSE_RETURN_TO_KEY, sanitizeReturnTo } from "@/lib/dateBrowseNavigation";
+import { buildBrowseLocation, rememberBrowseLocation, sanitizeReturnTo } from "@/lib/dateBrowseNavigation";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SidebarConversationList } from "@/components/layout/SidebarConversationList";
@@ -40,7 +40,7 @@ function DateBrowseLink({ compact = false, onNavigate }: { compact?: boolean; on
     const location = buildBrowseLocation(pathname, searchParams.toString());
     const returnTo = sanitizeReturnTo(location);
     useEffect(() => {
-        if (returnTo) window.sessionStorage.setItem(DATE_BROWSE_RETURN_TO_KEY, returnTo);
+        if (returnTo) rememberBrowseLocation(returnTo);
     }, [returnTo]);
     return (
         <Link

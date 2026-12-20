@@ -9,8 +9,9 @@ import { DateBrowseCalendar, DateBrowseResults } from "@/components/search";
 import { useDateBrowseCalendar, useDateBrowseDay, useUnknownDateBrowse } from "@/hooks/useDateBrowse";
 import { Button } from "@/components/ui/button";
 import {
-    DATE_BROWSE_RETURN_TO_KEY,
     getBrowseDestinationLabel,
+    readRememberedBrowseLocation,
+    rememberBrowseLocation,
     sanitizeReturnTo,
 } from "@/lib/dateBrowseNavigation";
 
@@ -23,15 +24,12 @@ function DateBrowseContent() {
     useEffect(() => {
         const requestedReturnTo = sanitizeReturnTo(searchParams.get("returnTo"));
         if (requestedReturnTo) {
-            window.sessionStorage.setItem(DATE_BROWSE_RETURN_TO_KEY, requestedReturnTo);
+            rememberBrowseLocation(requestedReturnTo);
             setReturnTo(requestedReturnTo);
             return;
         }
 
-        const storedReturnTo = sanitizeReturnTo(
-            window.sessionStorage.getItem(DATE_BROWSE_RETURN_TO_KEY)
-        );
-        setReturnTo(storedReturnTo || "/");
+        setReturnTo(readRememberedBrowseLocation() ?? "/");
     }, [searchParams]);
 
     const calendarQuery = useDateBrowseCalendar({
@@ -109,8 +107,10 @@ function DateBrowseContent() {
                     selectedDate={selectedDate}
                     dayResult={dayQuery.data}
                     unknownGroup={unknownQuery.data}
-                    isDayLoading={dayQuery.isLoading}
-                    isUnknownLoading={unknownQuery.isLoading}
+                    isDayLoading={dayQuery.isLoading || (dayQuery.isError && dayQuery.isFetching)}
+                    isUnknownLoading={unknownQuery.isLoading || (unknownQuery.isError && unknownQuery.isFetching)}
+                    onRetryDay={dayQuery.isError ? () => { void dayQuery.refetch(); } : undefined}
+                    onRetryUnknown={unknownQuery.isError ? () => { void unknownQuery.refetch(); } : undefined}
                 />
             </div>
         </div>

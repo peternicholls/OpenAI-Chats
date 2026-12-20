@@ -1,4 +1,29 @@
-export const DATE_BROWSE_RETURN_TO_KEY = "dateBrowseReturnTo";
+const DATE_BROWSE_RETURN_TO_KEY = "dateBrowseReturnTo";
+
+function reportStorageUnavailable(error: unknown): void {
+    if (!(error instanceof DOMException) || !["SecurityError", "QuotaExceededError"].includes(error.name)) {
+        throw error;
+    }
+
+    console.warn("Date browsing could not access session storage.", error.name);
+}
+
+export function rememberBrowseLocation(location: string): void {
+    try {
+        window.sessionStorage.setItem(DATE_BROWSE_RETURN_TO_KEY, location);
+    } catch (error) {
+        reportStorageUnavailable(error);
+    }
+}
+
+export function readRememberedBrowseLocation(): string | null {
+    try {
+        return sanitizeReturnTo(window.sessionStorage.getItem(DATE_BROWSE_RETURN_TO_KEY));
+    } catch (error) {
+        reportStorageUnavailable(error);
+        return null;
+    }
+}
 
 export function buildBrowseLocation(pathname: string, queryString?: string): string {
     if (!queryString) {

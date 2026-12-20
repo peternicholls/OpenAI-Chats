@@ -35,6 +35,7 @@ Open `http://localhost:3000`.
 2. Switch from the normal conversation/search experience into the new date-browsing mode.
 3. Confirm that the visible calendar period highlights only days with initiated conversations.
 4. Confirm that conversations lacking initiated dates do not appear in dated cells and are reachable through the unknown-date group.
+5. If either results request fails, confirm its group shows an error and a retry button instead of an empty state.
 
 ### 2. Verify calendar-day detail and adjacent navigation
 

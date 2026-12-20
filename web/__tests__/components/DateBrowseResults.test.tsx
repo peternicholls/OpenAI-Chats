@@ -1,8 +1,35 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { DateBrowseResults } from '@/components/search/DateBrowseResults'
 
 describe('DateBrowseResults', () => {
+    it('distinguishes failed queries from empty results and retries each group separately', async () => {
+        const user = userEvent.setup()
+        const onRetryDay = vi.fn()
+        const onRetryUnknown = vi.fn()
+        render(
+            <DateBrowseResults
+                selectedDate="2026-05-14"
+                isDayLoading={false}
+                isUnknownLoading={false}
+                onRetryDay={onRetryDay}
+                onRetryUnknown={onRetryUnknown}
+            />
+        )
+
+        expect(screen.getByText(/failed to load conversations for this date/i)).toBeInTheDocument()
+        expect(screen.getByText(/failed to load unknown-date conversations/i)).toBeInTheDocument()
+        expect(screen.queryByText(/no conversations are available/i)).not.toBeInTheDocument()
+        expect(screen.queryByText(/no unknown-date conversations were found/i)).not.toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: /retry day results/i }))
+        expect(onRetryDay).toHaveBeenCalledOnce()
+        expect(onRetryUnknown).not.toHaveBeenCalled()
+        await user.click(screen.getByRole('button', { name: /retry unknown-date results/i }))
+        expect(onRetryUnknown).toHaveBeenCalledOnce()
+    })
+
     it('renders selected-day conversations and the unknown-date group', () => {
         render(
             <DateBrowseResults

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import type { DateBrowseResponse, UnknownDateGroupResponse } from "@/types";
 
@@ -10,6 +11,21 @@ interface DateBrowseResultsProps {
     unknownGroup?: UnknownDateGroupResponse;
     isDayLoading: boolean;
     isUnknownLoading: boolean;
+    onRetryDay?: () => void;
+    onRetryUnknown?: () => void;
+}
+
+function ResultsError({ message, retryLabel, onRetry }: {
+    message: string;
+    retryLabel: string;
+    onRetry: () => void;
+}) {
+    return (
+        <div className="space-y-2">
+            <p role="alert" className="text-sm text-destructive">{message}</p>
+            <Button variant="outline" size="sm" onClick={onRetry}>{retryLabel}</Button>
+        </div>
+    );
 }
 
 function formatTimestamp(timestamp: number | null): string {
@@ -46,6 +62,8 @@ export function DateBrowseResults({
     unknownGroup,
     isDayLoading,
     isUnknownLoading,
+    onRetryDay,
+    onRetryUnknown,
 }: DateBrowseResultsProps) {
     return (
         <div className="space-y-6">
@@ -67,6 +85,8 @@ export function DateBrowseResults({
                 <CardContent>
                     {isDayLoading ? (
                         <p className="text-sm text-muted-foreground">Loading day results...</p>
+                    ) : onRetryDay ? (
+                        <ResultsError message="Failed to load conversations for this date." retryLabel="Retry day results" onRetry={onRetryDay} />
                     ) : dayResult && dayResult.items.length > 0 ? (
                         <ConversationLinks items={dayResult.items} />
                     ) : (
@@ -91,6 +111,8 @@ export function DateBrowseResults({
                 <CardContent>
                     {isUnknownLoading ? (
                         <p className="text-sm text-muted-foreground">Loading unknown-date conversations...</p>
+                    ) : onRetryUnknown ? (
+                        <ResultsError message="Failed to load unknown-date conversations." retryLabel="Retry unknown-date results" onRetry={onRetryUnknown} />
                     ) : unknownGroup && unknownGroup.items.length > 0 ? (
                         <ConversationLinks items={unknownGroup.items} />
                     ) : (

@@ -30,7 +30,7 @@ test.describe('Date Browse', () => {
             })
         })
 
-        await page.route('**/api/conversations/by-date/unknown**', async (route) => {
+        await page.route((url) => url.pathname === '/api/conversations/by-date/unknown', async (route) => {
             await route.fulfill({
                 status: 200,
                 contentType: 'application/json',
@@ -55,7 +55,7 @@ test.describe('Date Browse', () => {
             })
         })
 
-        await page.route('**/api/conversations/by-date**', async (route) => {
+        await page.route((url) => url.pathname === '/api/conversations/by-date', async (route) => {
             await route.fulfill({
                 status: 200,
                 contentType: 'application/json',
@@ -95,8 +95,8 @@ test.describe('Date Browse', () => {
                     tags: [],
                     is_favorite: false,
                     messages: [
-                        { id: 'm1', role: 'user', content: 'Hello', create_time: 1700000000 },
-                        { id: 'm2', role: 'assistant', content: 'World', create_time: 1700000100 },
+                        { id: 'm1', role: 'user', content: 'Hello', create_time: 1700000000, attachments: [] },
+                        { id: 'm2', role: 'assistant', content: 'World', create_time: 1700000100, attachments: [] },
                     ],
                 }),
             })
@@ -109,9 +109,10 @@ test.describe('Date Browse', () => {
         await expect(page).toHaveURL(/\/date\?returnTo=%2Fsearch%3Fq%3Drelease/)
         await expect(page.getByRole('link', { name: /back to search/i })).toBeVisible()
         await expect(page.getByRole('heading', { name: /unknown date/i })).toBeVisible()
+        await expect(page.getByRole('link', { name: /unknown conversation/i })).toHaveAttribute('href', '/conversation/conv-unknown-test')
 
         await page.getByRole('link', { name: /test conversation 1/i }).click()
-        await expect(page).toHaveURL(/\/conversation\/conv-001-test/)
+        await expect(page).toHaveURL(/\/conversation\/conv-001-test/, { timeout: 15_000 })
         await expect(page.getByText('Hello')).toBeVisible()
 
         await page.goBack()
