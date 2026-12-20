@@ -41,13 +41,14 @@ As a user who only roughly remembers when a conversation happened, I want to nar
 
 **Why this priority**: Many users remember an approximate week or month rather than an exact date. Range narrowing turns date browsing into a practical discovery tool.
 
-**Independent Test**: Can be fully tested by applying a date range and verifying that only conversations inside that range remain visible or selectable.
+**Independent Test**: Can be fully tested by applying a lower bound, upper bound, or both in date mode and verifying that only dated conversations inside the inclusive local-date bounds remain visible or selectable.
 
 **Acceptance Scenarios**:
 
-1. **Given** conversations exist across many months, **When** the user applies a start date and end date, **Then** only conversations within that range are shown
-2. **Given** the user has already selected a day or month, **When** they adjust the date range, **Then** the visible conversation groups update to reflect the new time window
-3. **Given** the chosen range contains no conversations, **When** the filter is applied, **Then** the system shows an empty-state message and an easy way to broaden the range
+1. **Given** conversations exist across many months, **When** the user applies a start date, an end date, or both, **Then** only conversations whose initiated local dates fall on or after the start and on or before the end are shown; an omitted bound is unbounded
+2. **Given** the user has already selected a day or month, **When** they adjust the date range, **Then** the visible conversation groups update to reflect the new time window and any selected day outside the range is cleared
+3. **Given** the chosen range contains no dated conversations, **When** the filter is applied, **Then** the system shows an empty-state message and an easy way to clear or broaden the range
+4. **Given** the user applies a date range, **When** conversations have no usable initiated date, **Then** they remain reachable in the separate unknown-date group, which is not narrowed by the range
 
 ---
 
@@ -89,7 +90,8 @@ As a user exploring around a remembered timeframe, I want to move quickly across
 - What happens when a conversation spans midnight or is updated on a different day than it started? → Place it on the calendar by its initiated date using the viewer's local timezone, and allow updated date to affect ordering only outside date mode
 - What happens when initiated date and last updated date would produce different sort orders? → Preserve the user-selected date sort rule and label it clearly
 - How does the system handle archives with very dense activity on many consecutive days? → Keep the calendar readable while still allowing access to each day’s conversations
-- What happens when the user’s selected date range is invalid or reversed? → Show clear validation and prevent ambiguous results
+- What happens when the user’s selected date range is invalid or reversed? → Show clear validation and prevent ambiguous results; a missing start or end bound is allowed and treated as unbounded
+- How are date-range endpoints interpreted? → Both supplied local calendar dates are inclusive and use the viewer's IANA timezone
 - How does the system handle conversations with missing or incomplete date metadata? → Keep them out of dated calendar cells and show them in a separate unknown-date group to avoid misleading placement
 
 ## Requirements *(mandatory)*
@@ -101,7 +103,7 @@ As a user exploring around a remembered timeframe, I want to move quickly across
 - **FR-003**: System MUST visually distinguish dates that contain one or more conversations from dates that do not
 - **FR-004**: System MUST allow users to select a specific date and view the conversations associated with that date
 - **FR-005**: System MUST show conversation summaries for a selected date, including enough identifying information for the user to choose the correct chat
-- **FR-006**: System MUST allow users to narrow visible conversations to a user-selected date range
+- **FR-006**: System MUST allow users to narrow dated conversations using an inclusive local-date range with a start date, end date, or both; an omitted bound is unbounded and the separate unknown-date group remains accessible and unaffected
 - **FR-007**: System MUST update the visible conversation set when the selected date or date range changes
 - **FR-008**: System MUST allow users to navigate to adjacent time periods while browsing by date
 - **FR-009**: System MUST preserve the user’s current date-based browsing context until the user changes or clears it

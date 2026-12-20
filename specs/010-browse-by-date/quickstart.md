@@ -45,9 +45,12 @@ Open `http://localhost:3000`.
 
 ### 3. Verify date-range narrowing
 
-1. Apply a start date and end date in date mode.
-2. Confirm that only conversations initiated inside the range remain visible/selectable.
-3. Apply a range with no matches and confirm the empty-state behavior.
+1. Apply a start date only, an end date only, and then both bounds in date mode.
+2. Confirm that bounds are inclusive in the viewer's timezone and only dated conversations inside them remain visible/selectable.
+3. Confirm the unknown-date group remains accessible and its count is unaffected by the active range.
+4. Change the range so the selected day is outside it and confirm the day selection clears.
+5. Submit a reversed range and confirm clear validation without ambiguous results.
+6. Apply a range with no dated matches and confirm the empty state and clear-range recovery path.
 
 ### 4. Verify cross-mode date ordering
 

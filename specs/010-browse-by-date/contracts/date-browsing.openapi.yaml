@@ -39,12 +39,14 @@ paths:
           schema:
             type: string
             format: date
+          description: Inclusive lower bound in the supplied viewer timezone; omit for an unbounded lower range.
         - in: query
           name: range_end
           required: false
           schema:
             type: string
             format: date
+          description: Inclusive upper bound in the supplied viewer timezone; omit for an unbounded upper range.
       responses:
         "200":
           description: Calendar period summary
@@ -72,6 +74,20 @@ paths:
           schema:
             type: string
         - in: query
+          name: range_start
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Inclusive lower bound in the supplied viewer timezone; omit for an unbounded lower range.
+        - in: query
+          name: range_end
+          required: false
+          schema:
+            type: string
+            format: date
+          description: Inclusive upper bound in the supplied viewer timezone; omit for an unbounded upper range.
+        - in: query
           name: limit
           required: false
           schema:
@@ -88,7 +104,7 @@ paths:
             default: 0
       responses:
         "200":
-          description: Conversations initiated on the selected local day
+          description: Conversations initiated on the selected local day; returns an empty page when the selected date falls outside supplied range bounds.
           content:
             application/json:
               schema:
@@ -253,15 +269,18 @@ components:
         range_start:
           type: [ string, "null" ]
           format: date
+          description: Inclusive local-date lower bound; null means unbounded.
         range_end:
           type: [ string, "null" ]
           format: date
+          description: Inclusive local-date upper bound; null means unbounded.
         days:
           type: array
           items:
             $ref: "#/components/schemas/CalendarDayBucket"
         unknown_date_count:
           type: integer
+          description: Total unknown-date conversations, unaffected by the active date range.
     DateBrowseResponse:
       type: object
       required: [ selected_date, timezone, total, offset, limit, items ]

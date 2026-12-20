@@ -38,12 +38,14 @@ Represents the currently visible window in the separate date-browsing mode.
 | `period_start` | date | Inclusive local date |
 | `period_end` | date | Inclusive local date |
 | `timezone` | string | Viewer-local IANA timezone |
-| `range_start` | date \| null | Optional range filter lower bound |
-| `range_end` | date \| null | Optional range filter upper bound |
+| `range_start` | date \| null | Optional inclusive local-date lower bound; null means unbounded |
+| `range_end` | date \| null | Optional inclusive local-date upper bound; null means unbounded |
 
 **Validation rules**
 - `period_start <= period_end`
 - `range_start <= range_end` when both are present
+- At least one range bound must be present when range filtering is active; either bound may be omitted and is then unbounded.
+- Supplied range bounds include the entire local calendar day in `timezone`.
 - `timezone` must be a valid IANA timezone string
 
 ### CalendarDayBucket
@@ -77,6 +79,7 @@ Represents the paginated conversation list for a selected calendar day.
 
 **Validation rules**
 - Only conversations whose initiated date resolves to `selected_date` may appear.
+- If `selected_date` falls outside either supplied range bound, the response contains no items and `total` is zero.
 - Pagination must be stable under deterministic ordering.
 
 ### UnknownDateGroup
@@ -94,6 +97,7 @@ Represents conversations that cannot be assigned a reliable initiated date.
 **Validation rules**
 - Members must not appear in any `CalendarDayBucket` response.
 - No fallback date may be synthesized from `update_time`.
+- The group remains accessible independently of a date range; `unknown_date_count` is not reduced by an active date range.
 
 ### DateSortRule
 
@@ -125,7 +129,8 @@ Represents the active ordering basis in non-date search modes.
 | `idle` | User switches into date mode | `period_loaded` |
 | `period_loaded` | User selects a calendar day | `day_selected` |
 | `period_loaded` | User opens unknown-date group | `unknown_group_selected` |
-| `day_selected` | User changes range | `period_loaded` with updated filters |
+| `day_selected` | User changes range and selected day remains in range | `day_selected` with updated filters |
+| `day_selected` | User changes range and selected day falls outside it | `period_loaded` with updated filters and cleared selection |
 | `day_selected` | User navigates adjacent period | `period_loaded` for next/previous period |
 | `unknown_group_selected` | User returns to dated calendar | `period_loaded` |
 
@@ -133,4 +138,5 @@ Represents the active ordering basis in non-date search modes.
 
 - `ConversationSummary` continues to expose both `create_time` and `update_time` so the client can label initiated date vs last updated date consistently.
 - Calendar responses should avoid embedding full transcript content; they only need counts, dates, and paginated summaries.
-- The unknown-date group should be a first-class API response rather than a special-case empty date.
+- Date-range bounds are inclusive local calendar dates. A missing bound is unbounded.
+- The unknown-date group should be a first-class API response rather than a special-case empty date, and remains unaffected by date-range filtering.

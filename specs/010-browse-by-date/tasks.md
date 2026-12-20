@@ -39,7 +39,7 @@
 
 **Purpose**: Establish the shared API, query, storage, and CLI primitives that all user stories rely on.
 
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete
+**Readiness gate**: Complete each shared prerequisite before the story work that depends on it. T011a and T014 are prerequisites for implementing US2 query behavior; T013 remains required for CLI parity and feature-wide CLI validation, but does not block the US2 web/API slice.
 
 - [x] T004a Add failing backend contract tests for calendar params, date-sort validation, and response shapes in api/tests/test_conversations.py, api/tests/test_search.py, tests/integration/test_api_conversations.py, and tests/integration/test_api_search.py
 - [x] T004 Extend date-aware request models for calendar params and search sort fields in api/models/requests.py
@@ -56,7 +56,7 @@
 - [ ] T013 Add CLI subcommands or flags for date browsing and date-based sorting in chatgpt_archive/cli.py
 - [ ] T014 Implement deterministic ordering and pagination for day-detail and unknown-date result sets in chatgpt_archive/search.py and api/services/archive_service.py
 
-**Checkpoint**: Foundation ready - user story implementation can now begin
+**Checkpoint**: Shared primitives are ready for stories whose direct prerequisites are complete. T011a and T014 gate US2 range-query implementation; T013 remains a feature-wide CLI validation prerequisite.
 
 ---
 
@@ -86,18 +86,19 @@
 
 **Goal**: Let users constrain calendar browsing to a selected date range and handle empty ranges clearly.
 
-**Independent Test**: Apply a start date and end date in date mode and verify that only matching initiated-date conversations remain visible while empty ranges show a clear recovery path.
+**Independent Test**: Apply a start date, an end date, or both in date mode and verify that only matching initiated-date conversations remain visible while empty ranges show a clear recovery path.
 
 ### Implementation for User Story 2
 
-- [ ] T021a [US2] Add failing API and integration tests for invalid ranges, constrained calendar buckets, constrained day results, and empty-range behavior in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
-- [ ] T021 [US2] Reject invalid or reversed date ranges in the calendar endpoints in api/routers/conversations.py
-- [ ] T022a [P] [US2] Add failing frontend tests for range input state, reset behavior, and empty-state recovery messaging in new web/__tests__/components/DateBrowseRangeFilter.test.tsx and new web/__tests__/hooks/useDateBrowse.test.ts
-- [ ] T022 [US2] Extend initiated-date queries with range-constrained calendar buckets and day results in chatgpt_archive/search.py
-- [ ] T023 [US2] Propagate range filters through date-browsing service methods in api/services/archive_service.py
-- [ ] T024 [P] [US2] Create range filter controls for date mode in web/src/components/search/DateBrowseRangeFilter.tsx
+- [ ] T021a [US2] Add failing API and integration tests for one-sided and two-sided ranges, inclusive local-date bounds, invalid or reversed ranges, constrained calendar/day results, unaffected unknown-date results, and empty-range behavior in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
+- [ ] T021b [P] [US2] Add failing shared-library range tests for optional bounds, inclusive timezone-aware filtering, empty results, and filtering before pagination in tests/unit/test_search.py
+- [ ] T021 [US2] Reject invalid dates, timezones, and reversed ranges in the calendar and by-date endpoints in api/routers/conversations.py
+- [ ] T022a [P] [US2] Add failing frontend tests for one-sided and two-sided range state, reset behavior, clearing a selected day outside the range, keeping the unknown-date group accessible, and empty-state recovery in new web/__tests__/components/DateBrowseRangeFilter.test.tsx and new web/__tests__/hooks/useDateBrowse.test.ts
+- [ ] T022 [US2] After T011a and T014, extend initiated-date queries with inclusive, timezone-aware range filtering before deterministic pagination in chatgpt_archive/search.py
+- [ ] T023 [US2] Propagate optional range bounds through calendar and day-result service methods in api/services/archive_service.py; keep unknown-date results independent of the range
+- [ ] T024 [P] [US2] Create date-range controls supporting a start bound, end bound, or both in web/src/components/search/DateBrowseRangeFilter.tsx
 - [ ] T025 [US2] Export date range controls in web/src/components/search/index.ts
-- [ ] T026 [US2] Wire range state, reset behavior, and explicit empty-state recovery messaging into web/src/app/date/page.tsx
+- [ ] T026 [US2] Wire range state, reset behavior, clear an out-of-range selected day, and provide explicit empty-state recovery while keeping the unknown-date group accessible in web/src/app/date/page.tsx
 
 **Checkpoint**: User Stories 1 and 2 should support approximate-timeframe discovery without keyword search
 
@@ -166,17 +167,17 @@
 ### Phase Dependencies
 
 - **Setup (Phase 1)**: No dependencies - can start immediately
-- **Foundational (Phase 2)**: Depends on Setup completion - BLOCKS all user stories
-- **User Story 1 (Phase 3)**: Depends on Foundational completion
-- **User Story 2 (Phase 4)**: Depends on User Story 1 because range narrowing extends the date mode
+- **Foundational (Phase 2)**: Depends on Setup completion. Each story must complete its direct shared prerequisites before implementation; T013 must be complete before feature-wide CLI validation.
+- **User Story 1 (Phase 3)**: Depends on the shared query, API, and client primitives in T004-T012; its remaining story tasks are marked complete.
+- **User Story 2 (Phase 4)**: Depends on User Story 1. US2 query implementation T022 also depends on shared-library tests T011a and deterministic pagination T014; T013 is required before feature-wide CLI validation, not before the web/API story slice.
 - **User Story 3 (Phase 5)**: Depends on Foundational completion and can proceed independently of User Story 2
 - **User Story 4 (Phase 6)**: Depends on User Story 1 and User Story 2 because adjacent navigation must preserve date-mode and range context
 - **Polish (Phase 7)**: Depends on all desired user stories being complete
 
 ### User Story Dependencies
 
-- **US1 (P1)**: Starts after Foundational - establishes the separate date mode
-- **US2 (P2)**: Starts after US1 - extends the date mode with range narrowing
+- **US1 (P1)**: Starts after shared query, API, and client primitives in T004-T012 - establishes the separate date mode
+- **US2 (P2)**: Range tests may be authored after US1; range-query implementation starts after T011a and T014 so filtering builds on tested shared semantics and deterministic pagination
 - **US3 (P3)**: Starts after Foundational - extends existing non-date search/list views
 - **US4 (P4)**: Starts after US1 and US2 - builds adjacent navigation on top of date mode state
 
