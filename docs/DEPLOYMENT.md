@@ -111,6 +111,24 @@ docker compose build web api nginx
 docker compose up -d
 ```
 
+## Local Development With Docker
+
+To run the source from this checkout instead of the copies baked into the images, use Docker Compose v2.24.4 or newer:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+Open `http://localhost` on this machine. This development configuration binds nginx to loopback, mounts the Python and Next.js source from the checkout, and reloads both services after source changes. The archive still lives in the same host data directory. Node dependencies and Next.js build output stay in Docker volumes, separate from the host's `web/node_modules` and `web/.next`.
+
+Rebuild after dependency changes, renewing the anonymous volumes so the frontend picks up the new dependencies:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --renew-anon-volumes
+```
+
+To return to the image-based setup, run `docker compose up -d --build` without the development file.
+
 ## Local Development Without Docker
 
 For faster iteration, run the backend and frontend separately:

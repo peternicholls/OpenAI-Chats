@@ -1,5 +1,5 @@
 # Frontend Dockerfile - Multi-stage build
-FROM node:20-slim AS builder
+FROM node:20-slim AS dependencies
 
 WORKDIR /app
 
@@ -8,6 +8,8 @@ COPY web/package.json web/package-lock.json ./
 
 # Install dependencies
 RUN npm ci
+
+FROM dependencies AS builder
 
 # Copy source
 COPY web/ .
