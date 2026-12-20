@@ -1,6 +1,6 @@
 # Feature Specification: Browse Chats by Date
 
-**Feature Branch**: `005-browse-by-date`  
+**Feature Branch**: `010-browse-by-date`
 **Created**: 2026-05-01  
 **Status**: Draft  
 **Input**: User description: "ive discovered a need that I want added to the search. I need to be able to browse by date, maybe with a calandar style interface, as a way to help narrow down groups of chats that happened around a time frame but i cant find through search words"

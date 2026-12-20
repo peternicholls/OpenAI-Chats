@@ -3,7 +3,7 @@ info:
   title: OpenAI-Chats Date Browsing API
   version: 0.1.0
   description: >-
-    Additive API contract for the 005 browse-by-date feature. It introduces
+    Additive API contract for the 010 browse-by-date feature. It introduces
     calendar summary and day-detail endpoints and extends existing list/search
     ordering with initiated-date and updated-date semantics.
 servers:

@@ -1,6 +1,6 @@
 # Tasks: Browse Chats by Date
 
-**Input**: Design documents from `/specs/005-browse-by-date/`
+**Input**: Design documents from `/specs/010-browse-by-date/`
 **Prerequisites**: plan.md ✓, spec.md ✓, research.md ✓, data-model.md ✓, quickstart.md ✓, contracts/date-browsing.openapi.yaml ✓
 
 **Tests**: Tests are first-class tasks for this feature. For each slice, write the failing test first, implement until it passes, then keep the broader validation tasks in the final phase.
@@ -154,10 +154,10 @@
 - [ ] T040 [P] Update API documentation for calendar and date sort endpoints in docs/API.md
 - [ ] T041 [P] Update CLI and product overview documentation for date browsing in README.md
 - [ ] T042 [P] Update command and usage references for date browse and date sort options in docs/USAGE.md
-- [ ] T043 Run the manual API and web validation flow in specs/005-browse-by-date/quickstart.md, including unknown-date access and return-to-browse behavior
+- [ ] T043 Run the manual API and web validation flow in specs/010-browse-by-date/quickstart.md, including unknown-date access and return-to-browse behavior
 - [ ] T044 Run CLI smoke checks for date-browse and date-sort commands and record the exact working invocations in docs/USAGE.md
-- [ ] T045 Run the focused backend, frontend, and end-to-end commands listed in specs/005-browse-by-date/quickstart.md and record pass/fail results alongside any follow-up notes
-- [ ] T046 Measure date-period query time, day-detail query time, and adjacent-period navigation responsiveness against the thresholds in specs/005-browse-by-date/plan.md, and record the results in specs/005-browse-by-date/quickstart.md
+- [ ] T045 Run the focused backend, frontend, and end-to-end commands listed in specs/010-browse-by-date/quickstart.md and record pass/fail results alongside any follow-up notes
+- [ ] T046 Measure date-period query time, day-detail query time, and adjacent-period navigation responsiveness against the thresholds in specs/010-browse-by-date/plan.md, and record the results in specs/010-browse-by-date/quickstart.md
 
 ---
 

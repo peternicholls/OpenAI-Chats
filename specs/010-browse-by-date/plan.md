@@ -1,7 +1,7 @@
 # Implementation Plan: Browse Chats by Date
 
-**Branch**: `005-browse-by-date` | **Date**: 2026-05-01 | **Spec**: [spec.md](spec.md)
-**Input**: Feature specification from `/specs/005-browse-by-date/spec.md`
+**Branch**: `010-browse-by-date` | **Date**: 2026-05-01 | **Spec**: [spec.md](spec.md)
+**Input**: Feature specification from `/specs/010-browse-by-date/spec.md`
 
 ## Summary
 
@@ -39,7 +39,7 @@ Add a separate date-browsing mode to the existing web archive experience, backed
 ### Documentation (this feature)
 
 ```text
-specs/005-browse-by-date/
+specs/010-browse-by-date/
 ├── plan.md
 ├── research.md
 ├── data-model.md
