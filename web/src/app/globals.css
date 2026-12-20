@@ -240,3 +240,17 @@
   border: 2px solid transparent;
   background-clip: padding-box;
 }
+
+/* Keep the theme button markup identical during server rendering and hydration. */
+.theme-icon-soft,
+.theme-icon-dark {
+  display: none;
+}
+.soft .theme-icon-light,
+.dark .theme-icon-light {
+  display: none;
+}
+.soft .theme-icon-soft,
+.dark .theme-icon-dark {
+  display: block;
+}

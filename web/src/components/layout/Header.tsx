@@ -12,7 +12,7 @@ import { sections, hasChatSidebar } from "./archiveSections";
 
 export function Header() {
     const { setMobileOpen } = useSidebarUi();
-    const { theme, resolvedTheme, setTheme } = useTheme();
+    const { theme, setTheme } = useTheme();
     const pathname = usePathname();
     const current = sections.find(([href]) => href === pathname) ?? sections[0];
 
@@ -34,7 +34,9 @@ export function Header() {
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon" className="ml-auto text-muted-foreground" aria-label="Choose theme">
-                            {theme === "soft" ? <CloudSun /> : resolvedTheme === "dark" ? <Moon /> : <Sun />}
+                            <Sun className="theme-icon-light" aria-hidden="true" />
+                            <CloudSun className="theme-icon-soft" aria-hidden="true" />
+                            <Moon className="theme-icon-dark" aria-hidden="true" />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
