@@ -1,7 +1,14 @@
+const conversationLists = ["conversations", "list"] as const;
+const infiniteConversationLists = ["conversations", "infinite"] as const;
+
 export const queryKeys = {
     conversations: {
         all: ["conversations"] as const,
-        list: (filters: Record<string, unknown>) => ["conversations", "list", filters] as const,
+        lists: conversationLists,
+        list: (filters: Record<string, unknown>) => [...conversationLists, filters] as const,
+        infiniteLists: infiniteConversationLists,
+        infinite: (filters: Record<string, unknown>, traversal: number) =>
+            [...infiniteConversationLists, filters, traversal] as const,
         detail: (id: string) => ["conversations", "detail", id] as const,
     },
     search: {

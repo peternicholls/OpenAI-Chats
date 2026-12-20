@@ -565,7 +565,7 @@ def list_conversations(
                c.model_slug, c.is_archived, c.is_favorite,
                (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id) as message_count
         FROM conversations c
-        ORDER BY {sort_column} {order_clause} {null_handling}
+        ORDER BY {sort_column} {order_clause} {null_handling}, c.id {order_clause}
         LIMIT ? OFFSET ?
     """
 
@@ -856,7 +856,7 @@ def list_conversations_by_tag(
         JOIN conversation_tags ct ON c.id = ct.conversation_id
         JOIN tags t ON ct.tag_id = t.id
         WHERE t.name = ? COLLATE NOCASE
-        ORDER BY {sort_column} {order_clause} {null_handling}
+        ORDER BY {sort_column} {order_clause} {null_handling}, c.id {order_clause}
         LIMIT ? OFFSET ?
     """
 

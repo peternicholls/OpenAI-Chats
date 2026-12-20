@@ -24,6 +24,20 @@ describe('API Client', () => {
             expect(Array.isArray(result.items)).toBe(true)
         })
 
+        it.each([
+            [422, { detail: [{ loc: ['query', 'limit'], msg: 'Limit must be at most 100' }] },
+                'limit: Limit must be at most 100'],
+            [429, { detail: 'Try again later' }, 'Try again later'],
+            [500, { detail: [], message: 'Server error' }, 'Server error'],
+            [502, null, 'API error: 502'],
+        ])('formats HTTP %i error details', async (status, body, message) => {
+            server.use(http.get('http://localhost:8000/api/conversations', () =>
+                HttpResponse.json(body, { status })
+            ))
+
+            await expect(api.listConversations()).rejects.toThrow(message)
+        })
+
         it('should respect limit parameter', async () => {
             const result = await api.listConversations({ limit: 1 })
 

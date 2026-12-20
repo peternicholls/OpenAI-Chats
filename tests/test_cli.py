@@ -211,3 +211,19 @@ def test_import_write_failure_is_not_reported_as_success(tmp_path):
     assert "test write failure" in json.loads(result.stderr)["message"]
     with closing(sqlite3.connect(db_path)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
+def test_keyword_search_accepts_full_stops(tmp_path):
+    from tests.dotted_fixture import seed_keywords
+
+    db_path = tmp_path / "dotted.db"
+    runner = CliRunner()
+    args = ["--db", str(db_path), "--json", "search"]
+    for query, expected in seed_keywords(db_path).items():
+        result = runner.invoke(main, [*args, query])
+        assert result.exit_code == 0, result.output
+        assert sorted(item["id"] for item in json.loads(result.stdout)["results"]) == expected, query
+
+    result = runner.invoke(main, [*args, "..."])
+    assert result.exit_code == 2
+    assert "no valid search terms" in result.stderr

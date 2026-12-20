@@ -421,3 +421,44 @@ class TestDateBrowseHelpers:
         assert page_one["total"] == 3
         assert page_one_ids == ["conv-search-004a", "conv-search-004b"]
         assert page_two_ids == ["conv-search-001"]
+
+
+def test_full_stops_in_plain_keyword_search(search_db):
+    from chatgpt_archive.search import execute_hybrid_search
+
+    search_db.execute(
+        "UPDATE messages SET content = 'dot. alpha beta config.json env.OR.example' WHERE id = 1"
+    )
+    search_db.execute(
+        "UPDATE messages SET content = 'config example json' WHERE id = 5"
+    )
+    search_db.execute(
+        "UPDATE messages SET content = 'config json' WHERE id = 9"
+    )
+
+    expected = ["conv-search-001"]
+    cases = {
+        "dot": expected,
+        "dot.": expected,
+        "dot .": expected,
+        "alpha. beta.": expected,
+        "config.json": ["conv-search-001", "conv-search-003"],
+        "env.OR.example": expected,
+        "OR.": expected,
+        '"alpha beta"': expected,
+        "dot AND (alpha OR missing)": expected,
+        "NEAR(alpha beta, 0)": expected,
+        "al*": expected,
+    }
+    for query, ids in cases.items():
+        result = execute_search(search_db, query)
+        assert result.query == query
+        assert sorted(match.openai_id for match in result.results) == ids, query
+
+    with pytest.raises(InvalidQueryError, match="no valid search terms"):
+        execute_search(search_db, " . ... ")
+
+    result = execute_hybrid_search(
+        search_db, "dot.", semantic_results=SearchResults(query="dot.", total_results=0)
+    )
+    assert [match.openai_id for match in result.results] == expected

@@ -1,8 +1,10 @@
 # OpenAI-Chats Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-12-18
+Auto-generated from all feature plans. Last updated: 2026-12-20
 
 ## Active Technologies
+- Python 3.11 in Docker and CI, TypeScript in the web app + FastAPI, Next.js 16, React 19, TanStack Query v5, TanStack Virtual v3 (008-browse-search-planning)
+- SQLite with existing FTS5 porter unicode61 index (008-browse-search-planning)
 
 ### Backend (Python)
 - Python 3.8+ with virtual environment (.venv/)
@@ -88,6 +90,8 @@ docker-compose up -d
 - Server components by default, 'use client' for interactivity
 
 ## Recent Changes
+
+- **008-fix-browse-search**: Planned incremental All browsing, readable load errors and plain dotted keyword searches.
 
 - **007-incremental-archive-import**: Planned local ZIP/folder refresh with an atomic SQLite merge and committed delta counts on existing import surfaces
 - **005-browse-by-date**: Planned separate date-browsing mode with local-timezone calendar bucketing
