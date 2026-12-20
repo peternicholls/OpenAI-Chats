@@ -131,26 +131,33 @@ def _is_conversation_member(member: zipfile.ZipInfo) -> bool:
 
 
 def _is_conversation_filename(name: str) -> bool:
-    return name == "conversations.json" or re.fullmatch(
-        r"conversations-[0-9]+\.json", name
-    ) is not None
+    return (
+        name == "conversations.json"
+        or re.fullmatch(r"conversations-[0-9]+\.json", name) is not None
+    )
 
 
 def _select_payloads(names: list[str]) -> list[str]:
     paths = [PurePosixPath(name) for name in names]
     if not paths:
-        raise InvalidArchiveError("conversations.json not found (or numbered conversation files)")
+        raise InvalidArchiveError(
+            "conversations.json not found (or numbered conversation files)"
+        )
     if len({path.parent for path in paths}) != 1 or len(set(names)) != len(names):
         raise InvalidArchiveError("Export has multiple conversation payloads")
     single = [path for path in paths if path.name == "conversations.json"]
     if single:
         if len(paths) != 1:
-            raise InvalidArchiveError("Export mixes conversations.json and numbered conversation files")
+            raise InvalidArchiveError(
+                "Export mixes conversations.json and numbered conversation files"
+            )
         return names
     ordered = sorted(paths, key=lambda path: int(path.stem.split("-")[1]))
     indices = [int(path.stem.split("-")[1]) for path in ordered]
     if indices != list(range(len(indices))):
-        raise InvalidArchiveError("Numbered conversation files must be consecutive starting at zero")
+        raise InvalidArchiveError(
+            "Numbered conversation files must be consecutive starting at zero"
+        )
     return [str(path) for path in ordered]
 
 
@@ -158,16 +165,21 @@ def _read_archive(source: Path) -> list[Any]:
     try:
         if source.is_dir():
             candidates = [
-                path for pattern in ("*.json", "*/*.json")
+                path
+                for pattern in ("*.json", "*/*.json")
                 for path in source.glob(pattern)
                 if path.is_file() and _is_conversation_filename(path.name)
             ]
-            names = _select_payloads([path.relative_to(source).as_posix() for path in candidates])
+            names = _select_payloads(
+                [path.relative_to(source).as_posix() for path in candidates]
+            )
             records = []
             for name in names:
                 path = source / name
                 if not path.resolve().is_relative_to(source.resolve()):
-                    raise InvalidArchiveError("Conversation file is outside the export folder")
+                    raise InvalidArchiveError(
+                        "Conversation file is outside the export folder"
+                    )
                 records.extend(load_conversations_json(path))
             return records
         with zipfile.ZipFile(source) as archive:
@@ -304,7 +316,9 @@ def _normalize_archive(records: list[Any]) -> dict[str, _Conversation]:
     conversations: dict[str, _Conversation] = {}
     for index, record in enumerate(records, 1):
         if record == {}:
-            logger.warning("Skipping empty conversation placeholder at record %d", index)
+            logger.warning(
+                "Skipping empty conversation placeholder at record %d", index
+            )
             continue
         try:
             chat = _normalize_conversation(record)
