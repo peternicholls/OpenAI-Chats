@@ -12,7 +12,7 @@ Run these checks after implementation using an isolated API and synthetic data. 
 
 ## Keyword search
 
-Use known messages containing `dot`, `alpha beta`, `config.json`, `config json`, `config example json` and `env.OR.example`.
+Use known messages containing `dot`, `alpha beta`, `config.json`, `config json`, `config example json` and `env.OR.example`. Give the conversation containing `dot` the title `Dotted keyword fixture` for the browser test.
 
 - Compare result IDs for `dot` and `dot.`, and for `alpha beta` and `alpha. beta.`. For `config.json`, expect only rows with the adjacent words `config` and `json` in that order. Check a dotted term with an operator-shaped segment and a separate stray dot such as `dot .`.
 - Run the same fixtures through the keyword API and CLI. In the browser, enter `dot.` through normal keyword search and verify the known title. Query `...` and verify a readable message through the UI and CLI, HTTP 400 from the API, and a nonzero CLI exit.
@@ -34,12 +34,13 @@ From the repository root:
 python -m pytest tests/unit/test_search.py tests/test_cli.py tests/integration/test_api_conversations.py tests/integration/test_api_search.py
 ```
 
-From `web/`, with the fixture-backed API available to Playwright:
+From `web/`, use Node 20 to match CI. Run the fixture-backed browser tests with the isolated API on port 8000 and CORS allowing `http://localhost:3030`. If the default Next.js development server cannot resolve Tailwind, start it in a separate terminal with `NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev -- --webpack -p 3030`. Playwright reuses that server.
 
 ```bash
 npm test -- __tests__/hooks/useConversations.test.ts __tests__/services/api.test.ts
 npm run lint
-NEXT_PUBLIC_API_URL=http://localhost:8000 npm run test:e2e -- __tests__/e2e/home.spec.ts __tests__/e2e/search.spec.ts
+ARCHIVE_FIXTURE_E2E=1 NEXT_PUBLIC_API_URL=http://localhost:8000 npm run test:e2e -- \
+  __tests__/e2e/home.spec.ts __tests__/e2e/search.spec.ts --grep 'All conversations|fixture API'
 ```
 
 ## Performance checks

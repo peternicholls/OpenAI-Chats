@@ -61,9 +61,8 @@ class InvalidQueryError(Exception):
 def sanitize_query(query: str) -> str:
     """Sanitize a search query for safe FTS5 usage.
 
-    Handles special FTS5 characters and converts the query to a safe
-    format. Wraps bare terms in double quotes for phrase-like matching
-    while preserving explicit FTS5 operators (AND, OR, NOT, NEAR).
+    Cleans plain terms and quotes terms with full stops for phrase matching.
+    Preserves explicit FTS5 operators, phrases, and prefix syntax.
 
     Args:
         query: Raw user search query
@@ -81,7 +80,7 @@ def sanitize_query(query: str) -> str:
 
     # If user already uses explicit FTS5 syntax (quotes, AND, OR, NOT, NEAR),
     # pass through with minimal sanitization
-    fts5_operators = re.compile(r"\b(AND|OR|NOT|NEAR)\b")
+    fts5_operators = re.compile(r"(?<!\.)\b(AND|OR|NOT|NEAR)\b(?!\.)")
     has_fts5_syntax = fts5_operators.search(query) or '"' in query or "*" in query
 
     if has_fts5_syntax:
@@ -91,9 +90,7 @@ def sanitize_query(query: str) -> str:
             query = query.replace('"', "")
         return query
 
-    # For simple queries: wrap individual terms for implicit AND matching
-    # This handles multi-word queries naturally with FTS5
-    # FTS5 implicitly ANDs space-separated tokens
+    # FTS5 implicitly ANDs space-separated terms.
     terms = query.split()
 
     # Remove FTS5 special characters from each term
@@ -101,6 +98,12 @@ def sanitize_query(query: str) -> str:
     for term in terms:
         # Strip special FTS5 characters: ^ { } ( ) : ->
         cleaned = re.sub(r"[{}()\[\]:^]", "", term)
+        if "." in cleaned:
+            cleaned = cleaned.strip(".")
+            if not cleaned:
+                continue
+            # Quoting keeps dotted compounds together and operator words literal.
+            cleaned = f'"{cleaned}"'
         if cleaned:
             safe_terms.append(cleaned)
 

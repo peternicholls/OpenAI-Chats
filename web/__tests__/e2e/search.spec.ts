@@ -68,3 +68,13 @@ test.describe('Search Functionality', () => {
         await expect(searchInput).toHaveValue('test & <script>')
     })
 })
+
+test('keyword search accepts a full stop through the fixture API', async ({ page }) => {
+    test.skip(!process.env.ARCHIVE_FIXTURE_E2E, 'Requires the isolated browse and search fixture API')
+    await page.goto('/search')
+    const search = page.getByPlaceholder(/search conversations and messages/i)
+    await search.fill('dot.')
+    await expect(page.getByRole('link', { name: /Dotted keyword fixture/ })).toBeVisible()
+    await search.fill('...')
+    await expect(page.getByText('Search query contains no valid search terms')).toBeVisible()
+})

@@ -54,7 +54,7 @@ Load **All** on demand through the existing conversation endpoint, in batches of
 
 ### Keyword search
 
-1. Keep the current explicit-syntax path for phrases, prefixes and actual operator expressions. Distinguish operator-shaped words inside dotted terms, such as `env.OR.example`, from operators. In the plain-term path apply existing cleaning, trim leading and trailing full stops, and drop terms consisting only of full stops. Quote a remaining term that contains an internal full stop so the index treats its constituent words as an ordered phrase. Separate ordinary terms as before for implicit AND.
+1. Keep the current explicit-syntax path for phrases, prefixes and actual operator expressions. Distinguish operator-shaped words next to full stops, such as in `env.OR.example` or `OR.`, from operators. In the plain-term path apply existing cleaning, trim outer full stops, and drop terms consisting only of full stops. Quote the resulting text of dotted terms to preserve word adjacency and literal operator-shaped words. Separate ordinary terms as before for implicit AND.
 2. Use the existing no-valid-terms error if nothing remains. Keep the original request text available for existing previews and result metadata. Continue to bind the prepared text as the SQLite MATCH parameter.
 3. Verify web API and CLI keyword search, the keyword leg of hybrid, and a semantic-only control. Preserve the existing error mapping, filters, response pagination and sort behavior. Use the 500 ms constitution target as an implementation gate.
 

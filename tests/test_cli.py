@@ -211,3 +211,30 @@ def test_import_write_failure_is_not_reported_as_success(tmp_path):
     assert "test write failure" in json.loads(result.stderr)["message"]
     with closing(sqlite3.connect(db_path)) as conn:
         assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0] == 0
+
+
+def test_keyword_search_accepts_full_stops(tmp_path):
+    from chatgpt_archive import db
+
+    db_path = tmp_path / "dotted.db"
+    with closing(db.init_db(db_path)) as conn:
+        conversation_id = conn.execute(
+            "INSERT INTO conversations (openai_id, title) VALUES ('test-dot', 'Dot fixture')"
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO messages (conversation_id, openai_id, author_role, content) "
+            "VALUES (?, 'msg-dot', 'user', 'A dot. config.json')",
+            (conversation_id,),
+        )
+        conn.commit()
+
+    runner = CliRunner()
+    args = ["--db", str(db_path), "--json", "search"]
+    for query in ("dot", "dot.", "config.json"):
+        result = runner.invoke(main, [*args, query])
+        assert result.exit_code == 0, result.output
+        assert "test-dot" in result.output
+
+    result = runner.invoke(main, [*args, "..."])
+    assert result.exit_code == 2
+    assert "no valid search terms" in result.stderr

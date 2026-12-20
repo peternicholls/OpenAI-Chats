@@ -210,3 +210,40 @@ class TestDateBrowseEndpoints:
         data = response.json()
         assert data["label"] == "Unknown date"
         assert [item["id"] for item in data["items"]] == ["conv-unknown-integration"]
+
+
+@pytest.mark.parametrize("order", ["asc", "desc"])
+@pytest.mark.parametrize("tag", [None, "work"])
+async def test_list_all_batches_have_stable_order(client, env_with_test_db, order, tag):
+    with db.get_connection(env_with_test_db) as conn:
+        conn.execute("DELETE FROM conversations")
+        for index in range(205):
+            conversation_id = f"batch-{index:03d}"
+            conn.execute(
+                "INSERT INTO conversations (openai_id, title, create_time) VALUES (?, ?, ?)",
+                (conversation_id, "Tied title", None if index < 105 else 1700000000),
+            )
+            if index < 200:
+                db.add_tag(conn, conversation_id, "work")
+
+    expected = [f"batch-{index:03d}" for index in range(200 if tag else 205)]
+    if order == "desc":
+        expected.reverse()
+
+    params = {"sort_by": "date", "order": order}
+    if tag:
+        params["tag"] = tag
+    response = await client.get("/api/conversations", params={**params, "limit": 101})
+    assert response.status_code == 422
+
+    observed = []
+    for offset in range(0, len(expected), 100):
+        response = await client.get(
+            "/api/conversations", params={**params, "limit": 100, "offset": offset}
+        )
+        assert response.status_code == 200
+        page = response.json()
+        assert (page["total"], page["offset"], page["limit"]) == (len(expected), offset, 100)
+        observed.extend(item["id"] for item in page["items"])
+
+    assert observed == expected

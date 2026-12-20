@@ -32,6 +32,27 @@ import {
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 export const API_BASE_URL = API_URL;
 
+function getErrorMessage(body: unknown, status: number): string {
+    const fallback = `API error: ${status}`;
+    if (!body || typeof body !== "object") return fallback;
+
+    const { detail, message } = body as { detail?: unknown; message?: unknown };
+    if (typeof detail === "string" && detail.trim()) return detail;
+
+    if (Array.isArray(detail)) {
+        const messages = detail.flatMap((entry: unknown) => {
+            if (!entry || typeof entry !== "object") return [];
+            const { msg, loc } = entry as { msg?: unknown; loc?: unknown };
+            if (typeof msg !== "string" || !msg.trim()) return [];
+            const field = Array.isArray(loc) ? loc.slice(1).join(".") : "";
+            return [field ? `${field}: ${msg}` : msg];
+        });
+        if (messages.length) return messages.join("\n");
+    }
+
+    return typeof message === "string" && message.trim() ? message : fallback;
+}
+
 class APIClient {
     private baseUrl: string;
 
@@ -52,8 +73,8 @@ class APIClient {
         });
 
         if (!res.ok) {
-            const error = await res.json().catch(() => ({ message: res.statusText }));
-            throw new Error(error.detail || error.message || `API error: ${res.status}`);
+            const body: unknown = await res.json().catch(() => null);
+            throw new Error(getErrorMessage(body, res.status));
         }
 
         if (res.status === 204) {
@@ -70,14 +91,14 @@ class APIClient {
         limit?: number;
         offset?: number;
         tag?: string;
-    } = {}): Promise<PaginatedResponse<Conversation>> {
+    } = {}, signal?: AbortSignal): Promise<PaginatedResponse<Conversation>> {
         const query = new URLSearchParams();
         if (params.sortBy) query.set("sort_by", params.sortBy);
         if (params.order) query.set("order", params.order);
         if (params.limit) query.set("limit", String(params.limit));
         if (params.offset) query.set("offset", String(params.offset));
         if (params.tag) query.set("tag", params.tag);
-        return this.request(`/api/conversations?${query}`);
+        return this.request(`/api/conversations?${query}`, { signal });
     }
 
     async getConversation(id: string): Promise<ConversationDetail> {
