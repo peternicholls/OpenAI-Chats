@@ -1,9 +1,9 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useConversations } from "@/hooks/useConversations";
+import { CONVERSATION_BATCH_SIZE, useAllConversations, useConversations } from "@/hooks/useConversations";
 import { useSettings } from "@/hooks/useSettings";
 import { ConversationCard } from "@/components/conversations/ConversationCard";
 import { VirtualizedConversationList } from "@/components/conversations/VirtualizedConversationList";
@@ -22,8 +22,6 @@ import { ArrowUpDown, Download, X, List } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import type { SortField, SortOrder, ExportFormatCode } from "@/types";
-
-const VIRTUALIZATION_THRESHOLD = 100; // Use virtualization when viewing more than this many items
 
 const DEFAULT_PAGE_SIZE = Number(process.env.NEXT_PUBLIC_PAGE_SIZE) || 20;
 
@@ -50,18 +48,30 @@ function ConversationsContent() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isExporting, setIsExporting] = useState(false);
   const [viewAllMode, setViewAllMode] = useState(false);
+  const [traversal, setTraversal] = useState(0);
+  const [activeTag, setActiveTag] = useState(tagFilter);
 
-  // When viewAllMode is true, fetch all conversations (large limit for virtualization)
-  const effectiveLimit = viewAllMode ? 10000 : pageSize;
-  const effectiveOffset = viewAllMode ? 0 : offset;
+  const resetListPosition = () => {
+    setOffset(0);
+    setTraversal((previous) => previous + 1);
+  };
 
-  const { data, isLoading, error, refetch } = useConversations({
-    sortBy,
-    order,
-    limit: effectiveLimit,
-    offset: effectiveOffset,
-    tag: tagFilter,
-  });
+  if (activeTag !== tagFilter) {
+    setActiveTag(tagFilter);
+    resetListPosition();
+  }
+
+  const filters = { sortBy, order, tag: tagFilter };
+  const paged = useConversations({ ...filters, limit: pageSize, offset }, !viewAllMode);
+  const all = useAllConversations(filters, viewAllMode, traversal);
+  const allPages = all.data?.pages;
+  const loadedItems = useMemo(() => allPages?.flatMap((page) => page.items) ?? [], [allPages]);
+  const items = viewAllMode ? loadedItems : paged.data?.items ?? [];
+  const activeQuery = viewAllMode ? all : paged;
+  const showLoadError = viewAllMode ? all.isError && !all.data : paged.isError;
+  const loadMore = () => {
+    void all.fetchNextPage({ cancelRefetch: false });
+  };
 
   const handleSelectChange = (id: string, selected: boolean) => {
     setSelectedIds((prev) => {
@@ -76,8 +86,7 @@ function ConversationsContent() {
   };
 
   const handleSelectAll = () => {
-    if (!data) return;
-    const allIds = data.items.map((c) => c.id);
+    const allIds = items.map((c) => c.id);
     const allSelected = allIds.every((id) => selectedIds.has(id));
     if (allSelected) {
       setSelectedIds((prev) => {
@@ -122,42 +131,37 @@ function ConversationsContent() {
     }
   };
 
-  if (error) {
-    const message = (error as Error).message;
-    const isNetworkError =
-      message.toLowerCase().includes("fetch") ||
-      message.toLowerCase().includes("network");
-
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[50vh] gap-4">
-        <p className="text-destructive">
-          {isNetworkError
-            ? "Network error while loading conversations"
-            : "Failed to load conversations"}
-        </p>
-        <p className="text-sm text-muted-foreground text-center max-w-md">{message}</p>
-        <Button onClick={() => refetch()} variant="outline">
-          Retry
-        </Button>
-      </div>
-    );
-  }
-
-  const allOnPageSelected = data?.items.every((c) => selectedIds.has(c.id)) ?? false;
+  const allLoadedSelected = items.length > 0 && items.every((c) => selectedIds.has(c.id));
 
   return (
     <div>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Conversations</h1>
         <div className="flex items-center gap-2">
+          {(viewAllMode || (!selectMode && (paged.data?.total ?? 0) > CONVERSATION_BATCH_SIZE)) && (
+            <Button
+              variant={viewAllMode ? "default" : "outline"}
+              size="sm"
+              onClick={() => {
+                setViewAllMode(!viewAllMode);
+                resetListPosition();
+              }}
+              title={viewAllMode ? "Switch to paginated view" : "View all (virtualized)"}
+            >
+              <List className="h-4 w-4 mr-1" />
+              {viewAllMode ? "Pages" : "All"}
+            </Button>
+          )}
           {selectMode ? (
             <>
               <div className="flex items-center gap-2 mr-2">
                 <Checkbox
-                  checked={allOnPageSelected && data && data.items.length > 0}
+                  checked={allLoadedSelected}
+                  disabled={items.length === 0}
                   onCheckedChange={() => handleSelectAll()}
-                  aria-label="Select all on page"
+                  aria-label={viewAllMode ? "Select loaded conversations" : "Select all on page"}
                 />
+                {viewAllMode && <span className="text-sm">Select loaded</span>}
                 <span className="text-sm text-muted-foreground">
                   {selectedIds.size} selected
                 </span>
@@ -185,21 +189,6 @@ function ConversationsContent() {
             </>
           ) : (
             <>
-              {/* View mode toggle for large datasets */}
-              {data && data.total > VIRTUALIZATION_THRESHOLD && (
-                <Button
-                  variant={viewAllMode ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => {
-                    setViewAllMode(!viewAllMode);
-                    setOffset(0);
-                  }}
-                  title={viewAllMode ? "Switch to paginated view" : "View all (virtualized)"}
-                >
-                  <List className="h-4 w-4 mr-1" />
-                  {viewAllMode ? "Pages" : "All"}
-                </Button>
-              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -207,7 +196,10 @@ function ConversationsContent() {
               >
                 Select
               </Button>
-              <Select value={sortBy} onValueChange={(v) => { setSortBy(v as SortField); setOffset(0); }}>
+              <Select value={sortBy} onValueChange={(value) => {
+                setSortBy(value as SortField);
+                resetListPosition();
+              }}>
                 <SelectTrigger className="w-[140px]">
                   <SelectValue placeholder="Sort by" />
                 </SelectTrigger>
@@ -220,7 +212,10 @@ function ConversationsContent() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => setOrder(order === "desc" ? "asc" : "desc")}
+                onClick={() => {
+                  setOrder(order === "desc" ? "asc" : "desc");
+                  resetListPosition();
+                }}
                 title={`Sort ${order === "desc" ? "ascending" : "descending"}`}
               >
                 <ArrowUpDown className="h-4 w-4" />
@@ -230,22 +225,49 @@ function ConversationsContent() {
         </div>
       </div>
 
-      {isLoading ? (
+      {showLoadError ? (
+        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4">
+          <div role="alert" className="text-center">
+            <p className="text-destructive">Failed to load conversations</p>
+            <p className="whitespace-pre-line text-sm text-muted-foreground">
+              {activeQuery.error?.message}
+            </p>
+          </div>
+          <Button onClick={() => activeQuery.refetch()} variant="outline">Retry</Button>
+        </div>
+      ) : activeQuery.isPending ? (
         <ConversationListSkeleton />
-      ) : data && data.items.length > 0 ? (
+      ) : items.length > 0 ? (
         <>
-          {/* Use virtualized list for large datasets in "view all" mode */}
-          {viewAllMode && data.items.length > VIRTUALIZATION_THRESHOLD ? (
-            <VirtualizedConversationList
-              conversations={data.items}
-              selectable={selectMode}
-              selectedIds={selectedIds}
-              onSelectChange={handleSelectChange}
-            />
+          {viewAllMode ? (
+            <>
+              <VirtualizedConversationList
+                key={traversal}
+                conversations={items}
+                selectable={selectMode}
+                selectedIds={selectedIds}
+                onSelectChange={handleSelectChange}
+                loadMore={all.hasNextPage && !all.isFetching && !all.isError ? loadMore : undefined}
+              />
+              {all.isFetchingNextPage && <p role="status">Loading more conversations…</p>}
+              {all.isError && (
+                <div className="mt-2 flex items-center gap-3">
+                  <p role="alert" className="whitespace-pre-line text-sm text-destructive">
+                    {all.error.message}
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => all.isFetchNextPageError ? loadMore() : void all.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+            </>
           ) : (
             <>
               <div className="grid gap-3">
-                {data.items.map((conversation) => (
+                {items.map((conversation) => (
                   <ConversationCard
                     key={conversation.id}
                     conversation={conversation}
@@ -255,11 +277,11 @@ function ConversationsContent() {
                   />
                 ))}
               </div>
-              {!viewAllMode && (
+              {paged.data && (
                 <Pagination
-                  total={data.total}
-                  offset={data.offset}
-                  limit={data.limit}
+                  total={paged.data.total}
+                  offset={paged.data.offset}
+                  limit={paged.data.limit}
                   onPageChange={setOffset}
                 />
               )}
