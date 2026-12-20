@@ -31,7 +31,7 @@ describe('API Client', () => {
             [500, { detail: [], message: 'Server error' }, 'Server error'],
             [502, null, 'API error: 502'],
         ])('formats HTTP %i error details', async (status, body, message) => {
-            server.use(http.get('http://localhost:8000/api/conversations', () =>
+            server.use(http.get('http://localhost/api/conversations', () =>
                 HttpResponse.json(body, { status })
             ))
 
@@ -53,10 +53,33 @@ describe('API Client', () => {
             expect(result).toHaveProperty('title')
             expect(result).toHaveProperty('messages')
             expect(Array.isArray(result.messages)).toBe(true)
+            expect(result.messages[1]).toHaveProperty('attachments')
+            expect(result.messages[1]).toHaveProperty('segments')
+            expect(result.messages[1].segments).toHaveLength(2)
         })
 
         it('should throw error for non-existent conversation', async () => {
             await expect(api.getConversation('non-existent-id')).rejects.toThrow()
+        })
+
+        it('should preserve structured attachment and fallback segments', async () => {
+            const result = await api.getConversation('conv-structured-test')
+
+            expect(result.messages[0].segments).toEqual([
+                expect.objectContaining({ kind: 'markdown', text: 'Intro paragraph before structured content.' }),
+                expect.objectContaining({ kind: 'attachment', attachment_index: 0 }),
+                expect.objectContaining({ kind: 'markdown', text: 'Follow-up prose after image.' }),
+                expect.objectContaining({ kind: 'attachment', attachment_index: 1 }),
+                expect.objectContaining({ kind: 'markdown', text: 'Trailing prose after audio.' }),
+                expect.objectContaining({ kind: 'fallback', fallback_label: 'Unsupported content' }),
+            ])
+        })
+
+        it('should keep segment parity for equivalent message structures', async () => {
+            const first = await api.getConversation('conv-001-test')
+            const second = await api.getConversation('conv-001-test')
+
+            expect(first.messages[1].segments).toEqual(second.messages[1].segments)
         })
     })
 
@@ -79,7 +102,7 @@ describe('API Client', () => {
 
         it('should map date sort fields into the search request body', async () => {
             server.use(
-                http.post('http://localhost:8000/api/search', async ({ request }) => {
+                http.post('http://localhost/api/search', async ({ request }) => {
                     const body = await request.json() as Record<string, unknown>
                     expect(body.sort_by).toBe('updated_date')
                     expect(body.order).toBe('asc')
@@ -179,6 +202,15 @@ describe('API Client', () => {
 
             expect(result).toHaveProperty('theme')
             expect(result).toHaveProperty('default_export_format')
+            expect(result).toHaveProperty('archive_media_dir')
+        })
+
+        it('should build absolute media URLs for relative paths', () => {
+            // In browser context (jsdom) the API client uses relative paths so the
+            // origin is not prepended; the path is returned as-is.
+            expect(api.getMediaUrl('/api/media/root/file-123')).toBe(
+                '/api/media/root/file-123'
+            )
         })
     })
 

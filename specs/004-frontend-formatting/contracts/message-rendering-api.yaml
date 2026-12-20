@@ -1,0 +1,462 @@
+openapi: "3.1.0"
+info:
+  title: ChatGPT Archive API — Message Rendering Contract
+  version: "1.1.0"
+  description: |
+    Runtime response contract for feature 004-frontend-formatting.
+    The conversation endpoint remains the same route, but Message objects gain
+    ordered rendering segments for the frontend.
+
+components:
+  schemas:
+    RenderSegment:
+      type: object
+      required:
+        - kind
+      discriminator:
+        propertyName: kind
+      oneOf:
+        - title: WritingSegment
+          description: An archived writing block rendered as a read-only draft.
+          type: object
+          required: [kind, text]
+          properties:
+            kind:
+              const: writing
+            text:
+              type: string
+        - title: MarkdownSegment
+          description: A prose or markdown block. text is required and non-empty; attachment_index and fallback_label must be absent.
+          type: object
+          required: [kind, text]
+          properties:
+            kind:
+              type: string
+              enum: [markdown]
+            text:
+              type: string
+              minLength: 1
+              description: Markdown source text for the block.
+            attachment_index:
+              not: {}
+            fallback_label:
+              not: {}
+        - title: AttachmentSegment
+          description: An inline attachment reference. attachment_index is required; text and fallback_label must be absent.
+          type: object
+          required: [kind, attachment_index]
+          properties:
+            kind:
+              type: string
+              enum: [attachment]
+            attachment_index:
+              type: integer
+              minimum: 0
+              description: Zero-based index into Message.attachments.
+            text:
+              not: {}
+            fallback_label:
+              not: {}
+        - title: FallbackSegment
+          description: A labeled fallback block for unsupported or malformed content. Both text and fallback_label are required and non-empty; attachment_index must be absent.
+          type: object
+          required: [kind, text, fallback_label]
+          properties:
+            kind:
+              type: string
+              enum: [fallback]
+            text:
+              type: string
+              minLength: 1
+              description: Readable representation of the unsupported content.
+            fallback_label:
+              type: string
+              minLength: 1
+              description: Short explanation shown as a block label, e.g. "Unsupported content".
+            attachment_index:
+              not: {}
+        - title: ThinkingSegment
+          description: A collapsible indicator representing one or more consecutive internal AI processing turns (reasoning, web search, or both) within a single response exchange. Actual content is not available in the archive export. Rendered as a collapsed pill by default; expandable to show an availability disclosure.
+          type: object
+          required: [kind, activity_type]
+          properties:
+            kind:
+              type: string
+              enum: [thinking]
+            activity_type:
+              type: string
+              enum: [reasoning, search, both]
+              description: >
+                "reasoning" — only assistant `thoughts`/`reasoning_recap` nodes were present.
+                "search" — only tool-dispatch `code` and `web.run` tool nodes were present.
+                "both" — a mix of reasoning and search nodes were present in the exchange.
+            text:
+              not: {}
+            fallback_label:
+              not: {}
+            attachment_index:
+              not: {}
+
+        - title: UsageFilterSegment
+          type: object
+          required: [kind, title, options, rows, maximum, source]
+          properties:
+            kind: { const: usage-filter }
+            title: { type: string }
+            options:
+              type: object
+              additionalProperties: { type: string }
+            maximum: { type: integer }
+            source: { type: string }
+            rows:
+              type: array
+              items:
+                type: object
+                required: [period, model, level, responses, tokens, color]
+                properties:
+                  period: { type: string }
+                  model: { type: string }
+                  level: { type: string }
+                  responses: { type: integer }
+                  tokens: { type: integer }
+                  color: { type: string }
+
+        - title: ChecklistSegment
+          description: Local checklist preview. No action is submitted or persisted.
+          type: object
+          required: [kind, title, caption, source, selection_source, items]
+          properties:
+            kind: { const: checklist }
+            title: { type: string }
+            caption: { type: string }
+            source: { type: string, maxLength: 16000 }
+            selection_source: { enum: [saved, reply, "none"] }
+            items:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items:
+                type: object
+                required: [id, label, selection]
+                properties:
+                  id: { type: string }
+                  label: { type: string }
+                  selection: { enum: [Done, Dismiss, null] }
+        - title: ScenarioSegment
+          type: object
+          required: [kind, title, assumption, caption, initial, step, baseline, gain, source]
+          properties:
+            kind: { const: scenario }
+            title: { type: string }
+            assumption: { type: string }
+            caption: { type: string }
+            initial: { type: integer, minimum: 0, maximum: 100 }
+            step: { type: integer, minimum: 1, maximum: 100 }
+            baseline: { type: integer, minimum: 0, maximum: 1000 }
+            gain: { type: integer, minimum: 0, maximum: 10 }
+            source: { type: string, maxLength: 12000 }
+        - title: LocationsSegment
+          type: object
+          required: [kind, title, points, source]
+          properties:
+            kind: { const: locations }
+            title: { type: string }
+            points:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items:
+                type: object
+                required: [name, address]
+                properties:
+                  name: { type: string }
+                  address: { type: string }
+            source: { type: string, maxLength: 32768 }
+        - title: GallerySegment
+          type: object
+          required: [kind, gallery, source]
+          properties:
+            kind: { const: gallery }
+            source: { type: string, maxLength: 32768 }
+            gallery:
+              type: object
+              required: [title, reconstructed, slides]
+              properties:
+                title: { type: string }
+                reconstructed: { type: boolean }
+                slides:
+                  type: array
+                  minItems: 22
+                  maxItems: 22
+                  items:
+                    type: object
+                    required: [label, detail, image_url, dark_image_url]
+                    properties:
+                      label: { type: string }
+                      detail: { type: string }
+                      observations:
+                        type: array
+                        description: Values with centre and hit area as fractions of the view box.
+                        items:
+                          type: object
+                          required: [label, value, x, y, width, height]
+                          properties:
+                            label: { type: string }
+                            value: { type: string }
+                            x: { type: number }
+                            y: { type: number }
+                            width: { type: number }
+                            height: { type: number }
+                      image_url: { type: string }
+                      dark_image_url: { type: string }
+        - title: ChartSegment
+          type: object
+          required: [kind, chart]
+          properties:
+            kind:
+              const: chart
+            chart:
+              $ref: "#/components/schemas/ChartData"
+
+        - title: FigureSegment
+          type: object
+          required: [kind, image_url, description]
+          properties:
+            kind:
+              const: figure
+            image_url:
+              type: string
+              description: Data URL generated from allowlisted static SVG geometry.
+            description:
+              type: string
+              description: Accessible description including saved labels when available.
+            spaced_url:
+              type: [string, "null"]
+            dark_spaced_url:
+              type: [string, "null"]
+            dark_image_url:
+              type: [string, "null"]
+              description: Theme variant with readable currentColor values.
+            source:
+              type: [string, "null"]
+              description: Original SVG source shown as inert text on request.
+
+        - title: LayoutSegment
+          type: object
+          required: [kind, node]
+          properties:
+            kind:
+              const: layout
+            node:
+              $ref: "#/components/schemas/LayoutNode"
+
+    LayoutNode:
+      type: object
+      required: [kind]
+      description: Bounded transcript layout tree. Styles and children come from the allowlisted parser.
+      properties:
+        kind:
+          enum: [card, box, grid, grid-item, row, list, list-item, title, badge, spacer, divider, text, caption, icon, markdown, figure, unavailable, image-request, col, button, automation, chart, table, table-row, table-cell]
+        chart:
+          anyOf:
+            - $ref: "#/components/schemas/ChartData"
+            - type: "null"
+        clip: { type: boolean }
+        wrap: { type: boolean }
+        indent: { type: [integer, "null"] }
+        min_width: { type: [string, "null"] }
+        width:
+          type: [string, "null"]
+        height:
+          type: [string, "null"]
+        center:
+          type: boolean
+        flex:
+          type: boolean
+        children:
+          type: array
+          items:
+            $ref: "#/components/schemas/LayoutNode"
+        text:
+          type: [string, "null"]
+        icon:
+          type: [string, "null"]
+        image_url:
+          type: [string, "null"]
+        spaced_url:
+          type: [string, "null"]
+        dark_spaced_url:
+          type: [string, "null"]
+        dark_image_url:
+          type: [string, "null"]
+        source:
+          type: [string, "null"]
+        description:
+          type: [string, "null"]
+        align:
+          type: [string, "null"]
+        textalign:
+          type: [string, "null"]
+        radius:
+          type: [string, "null"]
+        color:
+          type: [string, "null"]
+        size:
+          type: [string, "null"]
+        weight:
+          type: [string, "null"]
+        background:
+          type: [string, "null"]
+        variant:
+          enum: [outline, ghost, null]
+        theme:
+          enum: [light, dark, null]
+        justify:
+          enum: [start, center, end, between, null]
+        border_color:
+          type: [string, "null"]
+          pattern: "^#[0-9A-Fa-f]{6}$"
+        border_width:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 4
+        border:
+          type: boolean
+        gap:
+          type: [integer, "null"]
+        padding:
+          type: [integer, "null"]
+        columns:
+          type: [integer, "null"]
+
+    ChartData:
+      type: object
+      additionalProperties: false
+      required: [chartType, series, data]
+      description: |
+        Data-only snapshot. The source declaration is limited to 32,768 characters.
+        Row fields must match the category, series and band keys. Duplicate keys,
+        expressions and nonfinite numbers are rejected. See the runtime validator
+        for cross-field rules including bounds, chart-specific keys and band order.
+      properties:
+        chartType:
+          enum: [bar, line, scatter, pie]
+        xAxisScale: { enum: [linear, null] }
+        xKey:
+          type: [string, "null"]
+          maxLength: 80
+        nameKey:
+          type: [string, "null"]
+          maxLength: 80
+        valueKey:
+          type: [string, "null"]
+          maxLength: 80
+        layout:
+          enum: [vertical, null]
+          description: The export uses vertical to indicate horizontal bars.
+        xAxisLabel:
+          type: [string, "null"]
+          maxLength: 160
+        yAxisLabel:
+          type: [string, "null"]
+          maxLength: 160
+        yAxisMin:
+          type: [number, "null"]
+        yAxisMax:
+          type: [number, "null"]
+        series:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required: [dataKey]
+            properties:
+              dataKey:
+                type: string
+                maxLength: 80
+              label:
+                type: [string, "null"]
+                maxLength: 160
+              valueFormat: { enum: [compact, null] }
+              valueSuffix:
+                type: [string, "null"]
+                maxLength: 160
+              band:
+                type: [object, "null"]
+                additionalProperties: false
+                required: [lowerKey, upperKey]
+                properties:
+                  lowerKey:
+                    type: string
+                    maxLength: 80
+                  upperKey:
+                    type: string
+                    maxLength: 80
+        data:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: object
+            propertyNames:
+              maxLength: 80
+            additionalProperties:
+              type: [number, string]
+              maxLength: 160
+
+    Attachment:
+      type: object
+      required: [type, url, filename, found]
+      properties:
+        type:
+          type: string
+          enum: [image, audio, file]
+        url:
+          type: string
+        filename:
+          type: string
+        mime_type:
+          type: string
+          nullable: true
+        width:
+          type: integer
+          nullable: true
+        height:
+          type: integer
+          nullable: true
+        size_bytes:
+          type: integer
+          nullable: true
+        found:
+          type: boolean
+
+    Message:
+      type: object
+      required: [id, role, attachments, segments]
+      properties:
+        id:
+          type: string
+        role:
+          type: string
+          enum: [user, assistant, system, tool]
+        content:
+          type: string
+          nullable: true
+          description: Backward-compatible cleaned content fallback.
+        source_content:
+          type: [string, "null"]
+          description: Canonical source text when it differs from the display content.
+        create_time:
+          type: number
+          nullable: true
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attachment"
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/RenderSegment"
+          description: Ordered frontend rendering contract for the message body.

@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     update_time   REAL,
     model_slug    TEXT,
     is_archived   INTEGER DEFAULT 0,
-    is_favorite   INTEGER NOT NULL DEFAULT 0
+    is_favorite   INTEGER NOT NULL DEFAULT 0,
+    source_current_node TEXT
 );
 
 CREATE TABLE IF NOT EXISTS messages (
@@ -31,6 +32,8 @@ CREATE TABLE IF NOT EXISTS messages (
     author_role     TEXT NOT NULL CHECK (author_role IN ('user', 'assistant', 'system', 'tool')),
     content         TEXT,
     content_type    TEXT DEFAULT 'text',
+    metadata        TEXT DEFAULT '{}',
+    source_payload  TEXT,
     create_time     REAL,
     weight          REAL DEFAULT 1.0,
     is_hidden       INTEGER DEFAULT 0,
@@ -147,7 +150,124 @@ _MIGRATIONS = [
         1,
         "ALTER TABLE conversations ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
     ),
+    # Migration 2: persist raw message metadata for citations and future fidelity work
+    (
+        2,
+        "ALTER TABLE messages ADD COLUMN metadata TEXT DEFAULT '{}'",
+    ),
 ]
+
+
+# Separate ledger because earlier branches used overlapping migration numbers.
+_EXPORT_FIDELITY_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS source_exports (
+        identity TEXT PRIMARY KEY,
+        manifest_version INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('processing', 'interrupted', 'complete')),
+        created_at REAL NOT NULL DEFAULT (unixepoch()),
+        receipt TEXT
+    )""",
+    """CREATE TABLE IF NOT EXISTS export_members (
+        export_id TEXT NOT NULL REFERENCES source_exports(identity),
+        ordinal INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        size INTEGER,
+        digest TEXT,
+        mime_type TEXT,
+        storage_path TEXT,
+        status TEXT NOT NULL,
+        PRIMARY KEY (export_id, ordinal)
+    )""",
+    """CREATE TABLE IF NOT EXISTS source_revisions (
+        conversation_id TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        canonical_version INTEGER NOT NULL,
+        record_json TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, digest)
+    )""",
+    """CREATE TABLE IF NOT EXISTS source_revision_membership (
+        export_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        record_index INTEGER NOT NULL,
+        conversation_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        PRIMARY KEY (export_id, ordinal, record_index),
+        FOREIGN KEY (export_id, ordinal) REFERENCES export_members(export_id, ordinal),
+        FOREIGN KEY (conversation_id, revision) REFERENCES source_revisions(conversation_id, digest)
+    )""",
+    """CREATE INDEX IF NOT EXISTS idx_source_membership_revision
+        ON source_revision_membership(conversation_id, revision)""",
+)
+
+
+_SOURCE_ASSET_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS source_asset_refs (
+        conversation_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        node_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        asset_id TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, revision, node_id, position),
+        FOREIGN KEY (conversation_id, revision) REFERENCES source_revisions(conversation_id, digest)
+    )""",
+    """CREATE TABLE IF NOT EXISTS source_asset_evidence (
+        export_id TEXT NOT NULL REFERENCES source_exports(identity),
+        asset_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        original_name TEXT,
+        signature_mime TEXT,
+        declared_mime TEXT,
+        PRIMARY KEY (export_id, asset_id, ordinal)
+    )""",
+)
+
+_AUXILIARY_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS auxiliary_records (
+        id INTEGER PRIMARY KEY,
+        corpus TEXT NOT NULL,
+        source_id TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        fields TEXT NOT NULL,
+        UNIQUE(corpus, source_id, revision)
+    )""",
+    """CREATE INDEX IF NOT EXISTS idx_auxiliary_corpus ON auxiliary_records(corpus, id)""",
+    """CREATE TABLE IF NOT EXISTS auxiliary_provenance (
+        record_id INTEGER NOT NULL REFERENCES auxiliary_records(id),
+        export_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        record_index INTEGER NOT NULL,
+        PRIMARY KEY (record_id, export_id, ordinal, record_index),
+        FOREIGN KEY (export_id, ordinal) REFERENCES export_members(export_id, ordinal)
+    )""",
+)
+
+
+_EXPORT_FIDELITY_MIGRATIONS = (
+    (1, _EXPORT_FIDELITY_SCHEMA),
+    (2, _SOURCE_ASSET_SCHEMA),
+    (3, _AUXILIARY_SCHEMA),
+)
+
+
+def _upgrade_export_fidelity(conn: sqlite3.Connection) -> None:
+    ledger_exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE name = 'export_fidelity_schema'"
+    ).fetchone()
+    if ledger_exists:
+        applied = {row[0] for row in conn.execute("SELECT version FROM export_fidelity_schema")}
+        if all(version in applied for version, _ in _EXPORT_FIDELITY_MIGRATIONS):
+            return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        ensure_source_evidence_fields(conn)
+        conn.execute("CREATE TABLE IF NOT EXISTS export_fidelity_schema (version INTEGER PRIMARY KEY)")
+        applied = {row[0] for row in conn.execute("SELECT version FROM export_fidelity_schema")}
+        for version, statements in _EXPORT_FIDELITY_MIGRATIONS:
+            if version in applied:
+                continue
+            for statement in statements:
+                conn.execute(statement)
+            conn.execute("INSERT INTO export_fidelity_schema VALUES (?)", (version,))
 
 
 def _upgrade_local_job_timing(conn: sqlite3.Connection) -> None:
@@ -208,6 +328,20 @@ def run_migrations(conn: sqlite3.Connection) -> None:
             conn.commit()
 
     _upgrade_local_job_timing(conn)
+    _upgrade_export_fidelity(conn)
+
+
+def ensure_source_evidence_fields(conn: sqlite3.Connection) -> None:
+    """Add nullable fields without rewriting legacy rows."""
+    fields = (
+        ("conversations", "source_current_node"),
+        ("conversations", "source_revision"),
+        ("messages", "source_payload"),
+    )
+    for table, column in fields:
+        columns = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in columns:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
 
 def get_db_path() -> Path:
@@ -454,7 +588,8 @@ def get_conversation_messages(
     if include_hidden:
         rows = conn.execute(
             """
-            SELECT id, openai_id, parent_id, author_role, content,
+                        SELECT id, openai_id, parent_id, author_role, content,
+                                     metadata,
                    content_type, create_time, weight, is_hidden
             FROM messages
             WHERE conversation_id = ?
@@ -465,7 +600,8 @@ def get_conversation_messages(
     else:
         rows = conn.execute(
             """
-            SELECT id, openai_id, parent_id, author_role, content,
+                        SELECT id, openai_id, parent_id, author_role, content,
+                                     metadata,
                    content_type, create_time, weight, is_hidden
             FROM messages
             WHERE conversation_id = ? AND is_hidden = 0

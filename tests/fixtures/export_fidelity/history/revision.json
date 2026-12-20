@@ -1,0 +1,1 @@
+[{"id":"branch-demo","title":"Newer revision","update_time":102,"current_node":"followup","mapping":{"root":{"parent":null,"message":null},"question":{"parent":"root","message":{"author":{"role":"user"},"content":{"parts":["Revised question body"]}}},"followup":{"parent":"question","message":{"author":{"role":"assistant"},"content":{"parts":["New follow-up"]}}}}}]

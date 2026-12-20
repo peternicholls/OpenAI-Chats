@@ -3,27 +3,53 @@
 import { useParams, useRouter } from "next/navigation";
 import { useConversation } from "@/hooks/useConversations";
 import { useToggleFavorite } from "@/hooks/useFavorites";
+import { useSettings } from "@/hooks/useSettings";
+import { ConversationSource } from "@/components/conversations/ConversationSource";
 import { ConversationHeader } from "@/components/conversations/ConversationHeader";
+import { AssistantTurn } from "@/components/conversations/AssistantTurn";
 import { MessageBubble } from "@/components/conversations/MessageBubble";
+import { DateSeparator } from "@/components/conversations/DateSeparator";
+import type { Message } from "@/types";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ExportDialog } from "@/components/export/ExportDialog";
-import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { api } from "@/services/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/hooks/queryKeys";
 import { toast } from "sonner";
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Loader2 } from "lucide-react";
+
+type MessageTurn =
+    | { type: "user-or-system"; message: Message }
+    | { type: "assistant"; messages: Message[] };
+
+function groupIntoTurns(messages: Message[]): MessageTurn[] {
+    const turns: MessageTurn[] = [];
+    let buffer: Message[] = [];
+
+    for (const message of messages) {
+        if (message.role === "user" || message.role === "system") {
+            if (buffer.length > 0) {
+                turns.push({ type: "assistant", messages: buffer });
+                buffer = [];
+            }
+            turns.push({ type: "user-or-system", message });
+        } else {
+            buffer.push(message);
+        }
+    }
+
+    if (buffer.length > 0) {
+        turns.push({ type: "assistant", messages: buffer });
+    }
+
+    return turns;
+}
 
 export default function ConversationDetailPage() {
     const params = useParams();
@@ -33,9 +59,32 @@ export default function ConversationDetailPage() {
 
     const { data: conversation, isLoading, error, refetch } = useConversation(id);
     const { mutateAsync: toggleFavorite } = useToggleFavorite();
-    const [showExport, setShowExport] = useState(false);
+    const transcript = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        // Before the reader clicks the transcript, the document has no scroll range.
+        // Leave focused controls and nested scroll regions to the browser.
+        function handlePageKey(event: KeyboardEvent) {
+            const pane = transcript.current;
+            if (!pane || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key !== "PageDown" && event.key !== "PageUp") return;
+            if (event.target !== document.body && event.target !== pane.closest("main")) return;
+            if (document.querySelector('[aria-modal="true"], [role="menu"]')) return;
+
+            event.preventDefault();
+            const direction = event.key === "PageDown" ? 1 : -1;
+            pane.scrollBy({ top: direction * pane.clientHeight * 0.9 });
+        }
+
+        document.addEventListener("keydown", handlePageKey);
+        return () => document.removeEventListener("keydown", handlePageKey);
+    }, []);
+
     const [showDelete, setShowDelete] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
+    const { data: settings } = useSettings();
+    const [showExport, setShowExport] = useState(false);
+    const enableLongPromptTruncation = settings?.long_prompt_truncation ?? true;
 
     const handleToggleFavorite = async () => {
         try {
@@ -88,7 +137,7 @@ export default function ConversationDetailPage() {
     }
 
     return (
-        <div className="max-w-4xl mx-auto">
+        <article className="-m-4 flex h-[calc(100%+2rem)] flex-col md:-m-6 md:h-[calc(100%+3rem)]">
             <ConversationHeader
                 conversation={conversation}
                 onExport={() => setShowExport(true)}
@@ -97,10 +146,74 @@ export default function ConversationDetailPage() {
                 isFavorite={conversation.is_favorite}
             />
 
-            <div className="space-y-2">
-                {conversation.messages.map((message) => (
-                    <MessageBubble key={message.id} message={message} />
-                ))}
+            <div
+                key={id}
+                ref={transcript}
+                role="region"
+                aria-label="Conversation messages"
+                tabIndex={0}
+                className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
+                <section className="mx-auto flex max-w-4xl flex-col gap-2 p-4 md:p-8">
+                    <ConversationSource key={id} id={id} revision={conversation.source_revision}
+                        diagnostics={conversation.projection_diagnostics} />
+                    {groupIntoTurns(conversation.messages).map((turn, index, turns) => {
+                        const elements: React.ReactNode[] = [];
+
+                        const turnTime =
+                            turn.type === "user-or-system"
+                                ? turn.message.create_time
+                                : (turns[index] as { type: "assistant"; messages: Message[] }).messages.find(
+                                    (m) => m.create_time
+                                )?.create_time ?? null;
+
+                        // Insert DateSeparator when calendar date changes between turns
+                        if (index > 0 && turnTime) {
+                            const prevTurn = turns[index - 1];
+                            const prevTime =
+                                prevTurn.type === "user-or-system"
+                                    ? prevTurn.message.create_time
+                                    : (prevTurn as { type: "assistant"; messages: Message[] }).messages
+                                        .filter((m) => m.create_time)
+                                        .at(-1)?.create_time ?? null;
+
+                            if (prevTime) {
+                                const currentDate = new Date(turnTime * 1000);
+                                const prevDate = new Date(prevTime * 1000);
+                                const dateChanged =
+                                    currentDate.getFullYear() !== prevDate.getFullYear() ||
+                                    currentDate.getMonth() !== prevDate.getMonth() ||
+                                    currentDate.getDate() !== prevDate.getDate();
+                                if (dateChanged) {
+                                    const sepKey =
+                                        turn.type === "user-or-system"
+                                            ? `date-${turn.message.id}`
+                                            : `date-${(turn as { type: "assistant"; messages: Message[] }).messages[0].id}`;
+                                    elements.push(<DateSeparator key={sepKey} date={currentDate} />);
+                                }
+                            }
+                        }
+
+                        if (turn.type === "user-or-system") {
+                            elements.push(
+                                <MessageBubble
+                                    key={turn.message.id}
+                                    message={turn.message}
+                                    enableLongPromptTruncation={enableLongPromptTruncation}
+                                />
+                            );
+                        } else {
+                            elements.push(
+                                <AssistantTurn
+                                    key={`assistant-turn-${turn.messages[0].id}`}
+                                    messages={turn.messages}
+                                />
+                            );
+                        }
+
+                        return elements;
+                    })}
+                </section>
             </div>
 
             <ExportDialog
@@ -108,7 +221,6 @@ export default function ConversationDetailPage() {
                 open={showExport}
                 onOpenChange={setShowExport}
             />
-
             <AlertDialog open={showDelete} onOpenChange={(open) => !isDeleting && setShowDelete(open)}>
                 <AlertDialogContent>
                     <AlertDialogHeader>
@@ -137,6 +249,6 @@ export default function ConversationDetailPage() {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
-        </div>
+        </article>
     );
 }

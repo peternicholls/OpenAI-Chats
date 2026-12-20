@@ -65,7 +65,6 @@ def test_split_export_import_and_repeat(tmp_path, zipped, prefix):
 @pytest.mark.parametrize("zipped", [False, True])
 @pytest.mark.parametrize("last_name, last_content, error", [
     ("conversations-001.json", "invalid JSON", importer.InvalidJSONError),
-    ("conversations-001.json", json.dumps([_chat("first", "Conflict", 1)]), importer.InvalidJSONError),
     ("conversations-002.json", "[]", importer.InvalidArchiveError),
     ("conversations.json", "[]", importer.InvalidArchiveError),
     ("other/conversations-001.json", "[]", importer.InvalidArchiveError),
@@ -130,8 +129,8 @@ def test_refresh_adds_only_delta_and_preserves_local_history(tmp_path):
             assert conn.execute("SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH ?", (term,)).fetchone()[0] == 1
 
 
-@pytest.mark.parametrize("bad", [{"title": "No ID"}, {"id": "new", "title": "Conflicting copy"}])
-def test_refresh_rejects_bad_input_without_writes(tmp_path, bad):
+def test_refresh_rejects_bad_input_without_writes(tmp_path):
+    bad = {"title": "No ID"}
     db_path = tmp_path / "index.db"
     importer.import_archive(_export(tmp_path / "baseline", _chat("saved", "Saved", 1)), db_path)
     source = _export(tmp_path / "fresh", _chat("new", "New", 2, msg="notindexed"), bad)
@@ -181,14 +180,16 @@ def test_refresh_checks_conversation_member_integrity_and_ignores_attachment_byt
         importer.refresh_archive(archive, db_path)
 
 
-def test_refresh_rejects_conflicting_duplicate_message_nodes(tmp_path):
+def test_refresh_quarantines_conflicting_duplicate_message_nodes(tmp_path):
     source = tmp_path / "conversations.json"
     source.write_text('''[{"id":"chat","mapping":{
         "same":{"message":{"content":{"parts":["first"]}}},
         "same":{"message":{"content":{"parts":["second"]}}}
     }}]''', encoding="utf-8")
-    with pytest.raises(importer.InvalidJSONError, match="Conflicting duplicate JSON key"):
-        importer.refresh_archive(tmp_path, tmp_path / "index.db")
+    result = importer.refresh_archive(tmp_path, tmp_path / "index.db")
+    assert result.fidelity["duplicate_keys"] == 1
+    assert result.fidelity["quarantined"] == 1
+    assert result.delta.conversations_added == 0
 
 
 class TestImporterValidation:
@@ -310,6 +311,42 @@ class TestMessageExtraction:
         assert len(messages) == 1
         assert messages[0].content == "First part\nSecond part"
 
+    def test_extract_messages_preserves_message_metadata(self):
+        """Test extracting message metadata for later citation resolution."""
+        mapping = {
+            "msg-1": {
+                "id": "msg-1",
+                "message": {
+                    "id": "msg-1",
+                    "author": {"role": "assistant"},
+                    "content": {"parts": ["Research \ue200cite\ue202turn1search0\ue201"]},
+                    "metadata": {
+                        "content_references": [
+                            {
+                                "matched_text": "\ue200cite\ue202turn1search0\ue201",
+                                "alt": "([Example Source](https://example.com/source))",
+                            }
+                        ]
+                    },
+                    "create_time": 1710000000,
+                },
+                "parent": None,
+                "children": [],
+            }
+        }
+
+        messages = importer.extract_messages_from_mapping(mapping, conversation_db_id=1)
+
+        assert len(messages) == 1
+        assert messages[0].metadata == {
+            "content_references": [
+                {
+                    "matched_text": "\ue200cite\ue202turn1search0\ue201",
+                    "alt": "([Example Source](https://example.com/source))",
+                }
+            ]
+        }
+
 
 class TestConversationImport:
     """Tests for full conversation import."""
@@ -400,6 +437,57 @@ class TestConversationImport:
         msg_count = cursor.fetchone()[0]
         assert msg_count == 1
         
+        conn.close()
+
+    def test_import_persists_message_metadata_blob(self, tmp_path):
+        """Test that imported message metadata is stored in the DB for later rendering."""
+        db_path = tmp_path / "test.db"
+        init_db(db_path)
+
+        conversation = {
+            "id": "conv-test",
+            "title": "Test",
+            "create_time": 1710000000.0,
+            "mapping": {
+                "msg-1": {
+                    "id": "msg-1",
+                    "message": {
+                        "id": "msg-1",
+                        "author": {"role": "assistant"},
+                        "content": {"parts": ["Research \ue200cite\ue202turn1search0\ue201"]},
+                        "metadata": {
+                            "content_references": [
+                                {
+                                    "matched_text": "\ue200cite\ue202turn1search0\ue201",
+                                    "alt": "([Example Source](https://example.com/source))",
+                                }
+                            ]
+                        },
+                        "create_time": 1710000000.0,
+                    },
+                    "parent": None,
+                    "children": [],
+                }
+            },
+        }
+
+        conn = sqlite3.connect(db_path)
+        importer.insert_conversation(conn, conversation)
+        conn.commit()
+
+        cursor = conn.cursor()
+        cursor.execute("SELECT metadata FROM messages WHERE openai_id = ?", ("msg-1",))
+        metadata_blob = cursor.fetchone()[0]
+
+        assert json.loads(metadata_blob) == {
+            "content_references": [
+                {
+                    "matched_text": "\ue200cite\ue202turn1search0\ue201",
+                    "alt": "([Example Source](https://example.com/source))",
+                }
+            ]
+        }
+
         conn.close()
 
 
@@ -509,3 +597,41 @@ class TestFullArchiveImport:
         assert progress_calls[-1] == (5, 5)  # Final call should show 5/5
 
 
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+def test_import_discovers_only_unambiguous_referenced_images(tmp_path, zipped):
+    from chatgpt_archive.media import imported_media_dir
+
+    chat = _chat("test", "Images", 1, one="Intro")
+    content = chat["mapping"]["one"]["message"]["content"]
+    for key in ("abc", "def", "missing"):
+        content["parts"].append({
+            "content_type": "image_asset_pointer",
+            "asset_pointer": f"sediment://file_{key}",
+        })
+    image = b"RIFF\x08\x00\x00\x00WEBPVP8 "
+    files = {
+        "conversations.json": json.dumps([chat]).encode(),
+        "file_abc.dat": image,
+        "file_abcd.dat": image,
+        "file_def.dat": image,
+        "file_def-preview.webp": image,
+        "file_unreferenced.dat": image,
+    }
+    if zipped:
+        source = tmp_path / "source.zip"
+        with ZipFile(source, "w") as archive:
+            for name, value in files.items():
+                archive.writestr(name, value)
+    else:
+        source = tmp_path / "export"
+        source.mkdir()
+        for name, value in files.items():
+            (source / name).write_bytes(value)
+    database = tmp_path / "copy.db"
+    importer.refresh_archive(source, database)
+    storage = imported_media_dir(database)
+    assert [path.name for path in storage.iterdir()] == ["file_abc-imported.dat"]
+    assert (storage / "file_abc-imported.dat").read_bytes() == image
+    assert importer.refresh_archive(source, database).delta.no_changes

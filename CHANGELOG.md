@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- Preserve complete export records and members, reconcile existing archives through reviewed plans, and resume interrupted imports.
+- Render source-ordered transcript content, citations, charts, figures, and safe fallbacks.
+- Browse retained branches, auxiliary export records, and archived files in the web UI.
+- Add a source-mounted Docker development configuration.
+
 ### Fixed
 - Import split ChatGPT exports containing numbered conversation JSON files from ZIPs or extracted folders.
 

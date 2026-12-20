@@ -2,12 +2,17 @@
 
 import type {
     ArchiveImportProgress,
+    AuxiliaryCorpus,
+    AuxiliaryRecordsPage,
     CalendarPeriodResponse,
     DateBrowseCalendarFilters,
     DateBrowseDayFilters,
     DateBrowseResponse,
     Conversation,
     ConversationDetail,
+    ConversationSource,
+    ConversationSourceNode,
+    Message,
     PaginatedResponse,
     SearchResult,
     SearchSortField,
@@ -30,7 +35,14 @@ import {
 } from "@/lib/timezone";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-export const API_BASE_URL = API_URL;
+// In the browser, always use a relative base so API calls go to the same
+// origin the page was loaded from (e.g. 127.0.0.1, LAN IP, or localhost).
+// NEXT_PUBLIC_API_URL is baked at build time and hardcodes a hostname, so
+// using it directly from the browser breaks access from any other host.
+// On the server side (SSR) we keep the absolute URL so Next.js can reach
+// the API container by name rather than going through nginx.
+const BROWSER_API_BASE = typeof window !== "undefined" ? "" : API_URL;
+export const API_BASE_URL = BROWSER_API_BASE;
 
 function getErrorMessage(body: unknown, status: number): string {
     const fallback = `API error: ${status}`;
@@ -84,6 +96,61 @@ class APIClient {
         return res.json();
     }
 
+    private normalizeMessage(message: Message): Message {
+        return {
+            ...message,
+            segments: message.segments ?? [],
+        };
+    }
+
+    private normalizeConversationDetail(conversation: ConversationDetail): ConversationDetail {
+        return {
+            ...conversation,
+            messages: conversation.messages.map((message) => this.normalizeMessage(message)),
+        };
+    }
+
+    getArchiveRecords(corpus: AuxiliaryCorpus, cursor?: string): Promise<AuxiliaryRecordsPage> {
+        const query = new URLSearchParams({ corpus });
+        if (cursor) query.set("cursor", cursor);
+        return this.request(`/api/archive/records?${query}`);
+    }
+
+    archiveFiles() {
+        return this.request<Record<string, number>>("/api/archive/files");
+    }
+
+    archiveFileUrl(name: string, preview = false) {
+        return this.baseUrl + "/api/archive/file?" + new URLSearchParams({ name, preview: String(preview) });
+    }
+
+    async archiveText(name: string, offset: number, signal: AbortSignal) {
+        const response = await fetch(this.archiveFileUrl(name, true), {
+            // Include up to three continuation bytes for a UTF-8 character split across pages.
+            headers: { Range: `bytes=${offset}-${offset + 65538}` }, signal,
+        });
+        if (!response.ok) throw new Error("Could not read file");
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        let start = 0;
+        let end = Math.min(65536, bytes.length);
+        while ((bytes[start] & 0xc0) === 0x80) start++;
+        while ((bytes[end] & 0xc0) === 0x80) end++;
+        return new TextDecoder().decode(bytes.subarray(start, end));
+    }
+
+    codexSessions() {
+        return this.request<import("@/types").CodexSession[]>("/api/archive/codex");
+    }
+
+    archiveStatistics(year: string) {
+        return this.request<import("@/types").ArchiveStatistics>("/api/archive/statistics" +
+            (year ? "?year=" + encodeURIComponent(year) : ""));
+    }
+
+    financeTables() {
+        return this.request<import("@/types").FinanceTable[]>("/api/archive/finance");
+    }
+
     // Conversations
     async listConversations(params: {
         sortBy?: SortField;
@@ -101,8 +168,29 @@ class APIClient {
         return this.request(`/api/conversations?${query}`, { signal });
     }
 
+    getConversationSource(id: string, revision?: string): Promise<ConversationSource> {
+        const query = revision ? "?" + new URLSearchParams({ revision }) : "";
+        return this.request(`/api/conversations/${encodeURIComponent(id)}/source${query}`);
+    }
+
+    async getConversationSourceNode(id: string, revision: string, nodeId: string): Promise<ConversationSourceNode> {
+        const query = new URLSearchParams({ revision });
+        const node = await this.request<ConversationSourceNode>(
+            `/api/conversations/${encodeURIComponent(id)}/source/nodes/${encodeURIComponent(nodeId)}?${query}`
+        );
+        return { ...node, message: node.message ? this.normalizeMessage(node.message) : null };
+    }
+
     async getConversation(id: string): Promise<ConversationDetail> {
-        return this.request(`/api/conversations/${id}`);
+        const conversation = await this.request<ConversationDetail>(`/api/conversations/${id}`);
+        return this.normalizeConversationDetail(conversation);
+    }
+
+    getMediaUrl(path: string): string {
+        if (path.startsWith("http://") || path.startsWith("https://")) {
+            return path;
+        }
+        return `${this.baseUrl}${path}`;
     }
 
     async deleteConversation(id: string): Promise<void> {
@@ -393,4 +481,4 @@ class APIClient {
     }
 }
 
-export const api = new APIClient(API_URL);
+export const api = new APIClient(BROWSER_API_BASE);

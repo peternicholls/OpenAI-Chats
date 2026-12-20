@@ -1,0 +1,26 @@
+services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:80:80"
+
+  api:
+    command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/api", "--reload-dir", "/app/chatgpt_archive"]
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./api:/app/api:ro
+      - ./chatgpt_archive:/app/chatgpt_archive:ro
+
+  web:
+    image: ${COMPOSE_PROJECT_NAME}-web-dev
+    build:
+      target: dependencies
+    command: ["npm", "run", "dev", "--", "--webpack", "--hostname", "0.0.0.0", "--port", "3000"]
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+      WATCHPACK_POLLING: "true"
+    volumes:
+      - ./web:/app
+      - /app/node_modules
+      - /app/.next

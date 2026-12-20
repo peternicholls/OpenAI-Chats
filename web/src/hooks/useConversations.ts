@@ -55,3 +55,22 @@ export function useConversation(id: string) {
         enabled: !!id,
     });
 }
+
+export function useInfiniteConversations(filters: Partial<ListFilters> = {}) {
+    return useInfiniteQuery({
+        queryKey: queryKeys.conversations.infinite(filters, 0),
+        initialPageParam: filters.offset || 0,
+        queryFn: ({ pageParam, signal }) =>
+            api.listConversations({
+                sortBy: filters.sortBy || "date",
+                order: filters.order || "desc",
+                limit: filters.limit || 50,
+                offset: pageParam,
+                tag: filters.tag,
+            }, signal),
+        getNextPageParam: (page) => {
+            const nextOffset = page.offset + page.items.length;
+            return page.items.length && nextOffset < page.total ? nextOffset : undefined;
+        },
+    });
+}

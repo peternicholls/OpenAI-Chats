@@ -59,7 +59,7 @@ describe('useToggleFavorite (FE-HOOK-012)', () => {
         let releaseLastPage!: () => void
         const pendingPage = new Promise<void>(resolve => { releaseLastPage = resolve })
         server.use(
-            http.get('http://localhost:8000/api/conversations', async ({ request }) => {
+            http.get('http://localhost/api/conversations', async ({ request }) => {
                 const offset = Number(new URL(request.url).searchParams.get('offset'))
                 offsets.push(offset)
                 if (offset === 200) await pendingPage
@@ -71,7 +71,7 @@ describe('useToggleFavorite (FE-HOOK-012)', () => {
                     })),
                 })
             }),
-            http.post('http://localhost:8000/api/conversations/fixture-0/favorite', () => {
+            http.post('http://localhost/api/conversations/fixture-0/favorite', () => {
                 isFavorite = !isFavorite
                 return HttpResponse.json({ is_favorite: isFavorite })
             }),

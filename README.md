@@ -4,6 +4,9 @@ OpenAI-Chats is a local-first archive browser for ChatGPT exports. It imports yo
 
 The current focus of the project is not just search and export. It is building a dependable personal archive that reflects the structure of real ChatGPT exports closely enough to support accurate transcript rendering, tagging, favorites, batch export, and future archive-analysis features.
 
+For source preservation, branch inspection and reviewed backfills, see the
+[export fidelity guide](docs/EXPORT_FIDELITY.md).
+
 ## Project Focus
 
 - **Web-first archive workflow**: the main product surface is the local web app, backed by FastAPI and Next.js.
@@ -56,6 +59,8 @@ git clone https://github.com/peternicholls/OpenAI-Chats.git
 cd OpenAI-Chats
 docker compose up -d
 ```
+
+For live reload from this checkout in Docker, use the [development Compose configuration](docs/DEPLOYMENT.md#local-development-with-docker).
 
 Then open `http://localhost`.
 

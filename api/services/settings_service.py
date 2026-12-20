@@ -22,11 +22,15 @@ DEFAULT_SETTINGS = {
     "theme": "light",
     "default_export_format": "md",
     "sidebar_open": True,
+    "sidebar_collapsed": False,
     "openai_api_key": "",
     "embedding_model": "text-embedding-3-small",
     "embedding_provider": "openai",
     "ollama_model": "nomic-embed-text:latest",
     "items_per_page": 50,
+    "archive_media_dir": "",
+    "code_line_numbers": False,
+    "long_prompt_truncation": True,
 }
 
 # Settings that should be encrypted at rest

@@ -8,6 +8,7 @@ Documentation for using ChatGPT Archive as a Python library.
 - [Installation](#installation)
 - [Database Module](#database-module)
 - [Importer Module](#importer-module)
+- [Media Helpers](#media-helpers)
 - [Search Module](#search-module)
 - [Embeddings Module](#embeddings-module)
 - [Exporters Module](#exporters-module)
@@ -226,6 +227,38 @@ print(result.delta.as_dict())
 #### `import_archive(archive_dir, db_path=None, progress_callback=None, embed=False, embed_model="text-embedding-3-small")`
 
 The compatibility wrapper keeps the `(conversations_processed, messages_added)` tuple. Explicitly requesting `embed=True` runs embedding generation separately after the import commits; use `refresh_archive` for local-only refreshes.
+
+---
+
+## Media Helpers
+
+`api.services.media_service` provides the runtime helpers used by the API to resolve inline archive attachments.
+
+### `get_archive_media_dir(settings: dict[str, Any] | None = None) -> Path`
+
+Returns the directory used to resolve inline media files. Resolution order is:
+
+1. `CHATGPT_ARCHIVE_DIR`
+2. persisted `archive_media_dir` setting
+3. `<db parent>/media`
+
+### `persist_archive_media(source_dir: Path, destination_dir: Path | None = None) -> Path`
+
+Copies extracted archive files into the permanent media directory used by the API and web UI.
+
+### `resolve_message_content(content: str | None, conversation_id: str) -> tuple[str | None, list[Attachment]]`
+
+Strips asset pointer dicts from stored message content, replaces them with ordering tokens, and returns resolved runtime `Attachment` objects for the API response.
+
+### `api.services.formatting_service.build_render_segments(content: str | None, attachments: list[Attachment]) -> list[RenderSegment]`
+
+Builds the ordered render contract consumed by the web transcript UI. The function emits:
+
+- `markdown` segments for prose and markdown blocks
+- `attachment` segments referencing `attachments[]` by index
+- `fallback` segments for unsupported or malformed structured payloads
+
+The segment list preserves reading order and treats raw HTML as inert text.
 
 ---
 
@@ -674,6 +707,6 @@ This repository now ships a dedicated FastAPI backend in [api](/Users/peternicho
 ## See Also
 
 - [README.md](../README.md) - Quick start and overview
-- [USAGE.md](USAGE.md) - CLI command reference
-- [CONTRIBUTING.md](../CONTRIBUTING.md) - Development guide
+- [CLI Reference](user-guide/usage.md) - CLI command reference
+- [Contributing](../CONTRIBUTING.md) - Development guide
 - [Database Schema](../specs/001-archive-search-export/data-model.md) - Full schema documentation

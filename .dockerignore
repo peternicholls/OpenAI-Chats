@@ -75,3 +75,25 @@ specs/
 inspect_archive.py
 analyze_export.py
 test_phases_1_2.py
+
+
+# Downloaded account exports at the project root
+/exports/
+/*.zip
+/*-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9]*/
+/conversations*.json
+/export_manifest.json
+/conversation_asset_file_names.json
+/library_files.json
+/sectioned_conversations.json
+/shared_conversations.json
+/message_feedback.json
+/group_chats.json
+/user.json
+/user_settings.json
+/ads.json
+/codex.json
+/chat.html
+/*.db.sources/
+/*.db.media/
+/.fidelity-*/
