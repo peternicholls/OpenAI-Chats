@@ -4,6 +4,9 @@
 # Git
 .git/
 .gitignore
+.dockerignore
+**/*Dockerfile*
+*.log*
 
 # Python caches  
 __pycache__/
