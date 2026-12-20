@@ -2,6 +2,7 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useConversation } from "@/hooks/useConversations";
+import { useToggleFavorite } from "@/hooks/useFavorites";
 import { useSettings } from "@/hooks/useSettings";
 import { ConversationHeader } from "@/components/conversations/ConversationHeader";
 import { AssistantTurn } from "@/components/conversations/AssistantTurn";
@@ -11,10 +12,15 @@ import type { Message } from "@/types";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { ExportDialog } from "@/components/export/ExportDialog";
 import { useState } from "react";
+import { Loader2 } from "lucide-react";
 import { api } from "@/services/api";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/hooks/queryKeys";
 import { toast } from "sonner";
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 
 type MessageTurn =
@@ -51,22 +57,32 @@ export default function ConversationDetailPage() {
     const id = params.id as string;
 
     const { data: conversation, isLoading, error, refetch } = useConversation(id);
+    const { mutateAsync: toggleFavorite } = useToggleFavorite();
+    const [showDelete, setShowDelete] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
     const { data: settings } = useSettings();
     const [showExport, setShowExport] = useState(false);
     const enableLongPromptTruncation = settings?.long_prompt_truncation ?? true;
 
     const handleToggleFavorite = async () => {
         try {
-            const result = await api.toggleFavorite(id);
-            queryClient.setQueryData(queryKeys.conversations.detail(id), (current: unknown) => {
-                if (!current || typeof current !== "object") return current;
-                return { ...(current as Record<string, unknown>), is_favorite: result.is_favorite };
-            });
-            queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all });
-            queryClient.invalidateQueries({ queryKey: queryKeys.favorites.all });
+            const result = await toggleFavorite(id);
             toast.success(result.is_favorite ? "Added to favorites" : "Removed from favorites");
         } catch {
             toast.error("Failed to update favorite");
+        }
+    };
+
+    const handleDelete = async () => {
+        setIsDeleting(true);
+        try {
+            await api.deleteConversation(id);
+            queryClient.invalidateQueries({ queryKey: queryKeys.conversations.all });
+            toast.success("Conversation deleted");
+            router.push("/");
+        } catch {
+            toast.error("Failed to delete conversation");
+            setIsDeleting(false);
         }
     };
 
@@ -103,6 +119,7 @@ export default function ConversationDetailPage() {
             <ConversationHeader
                 conversation={conversation}
                 onExport={() => setShowExport(true)}
+                onDelete={() => setShowDelete(true)}
                 onToggleFavorite={handleToggleFavorite}
                 isFavorite={conversation.is_favorite}
             />
@@ -171,6 +188,34 @@ export default function ConversationDetailPage() {
                 open={showExport}
                 onOpenChange={setShowExport}
             />
+            <AlertDialog open={showDelete} onOpenChange={(open) => !isDeleting && setShowDelete(open)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Delete conversation?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                            This will permanently delete &quot;{conversation.title || "Untitled"}&quot; and all
+                            its messages. This action cannot be undone.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={handleDelete}
+                            disabled={isDeleting}
+                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                            {isDeleting ? (
+                                <>
+                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                    Deleting...
+                                </>
+                            ) : (
+                                "Delete"
+                            )}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </article>
     );
 }

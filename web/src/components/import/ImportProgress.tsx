@@ -2,10 +2,10 @@
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { ImportProgress as ImportProgressData } from "@/types";
+import type { ArchiveImportProgress } from "@/types";
 
 interface ImportProgressProps {
-  progress: ImportProgressData | null;
+  progress: ArchiveImportProgress | null;
   fileName?: string | null;
   uploadPercent?: number;
   uploadError?: string | null;
@@ -25,10 +25,10 @@ export function ImportProgress({
 }: ImportProgressProps) {
   const hasUploadProgress =
     typeof uploadPercent === "number" && uploadPercent > 0 && uploadPercent < 100;
-  const hasProcessingProgress =
-    progress && progress.status !== "idle" && progress.status !== "pending";
   const hasError = Boolean(uploadError) || progress?.status === "error";
-  const message = uploadError || progress?.message || "Preparing import...";
+  const hasProcessingProgress = !hasError && progress && progress.status !== "idle";
+  const delta = progress?.status === "complete" ? progress.delta : undefined;
+  const message = uploadError || progress?.message;
 
   if (!hasUploadProgress && !hasProcessingProgress && !hasError) {
     return null;
@@ -61,7 +61,9 @@ export function ImportProgress({
 
         {hasProcessingProgress ? (
           <div className="space-y-2">
-            <div className="text-sm text-muted-foreground">{message}</div>
+            <div className="text-sm text-muted-foreground">
+              {delta?.no_changes ? "No changes to the archive." : message || "Preparing import..."}
+            </div>
             <div className="h-2 w-full rounded bg-muted overflow-hidden">
               <div
                 className="h-full bg-primary transition-all"
@@ -72,6 +74,15 @@ export function ImportProgress({
               {progress.current} / {progress.total} ({formatPercent(progress.percent)})
             </div>
           </div>
+        ) : null}
+
+        {delta ? (
+          <dl className="grid grid-cols-2 gap-x-4 text-sm">
+            <dt>Conversations added</dt><dd>{delta.conversations_added}</dd>
+            <dt>Conversations updated</dt><dd>{delta.conversations_updated}</dd>
+            <dt>Conversations unchanged</dt><dd>{delta.conversations_unchanged}</dd>
+            <dt>Messages added</dt><dd>{delta.messages_added}</dd>
+          </dl>
         ) : null}
 
         {hasError ? (

@@ -1,17 +1,34 @@
 // API client service with fetch wrapper
 
 import type {
+    ArchiveImportProgress,
+    CalendarPeriodResponse,
+    DateBrowseCalendarFilters,
+    DateBrowseDayFilters,
+    DateBrowseResponse,
     Conversation,
     ConversationDetail,
     Message,
     PaginatedResponse,
     SearchResult,
+    SearchSortField,
+    SortField,
+    SortOrder,
     Tag,
     ImportProgress,
+    LocalEmbeddingCoverage,
+    LocalEmbeddingJob,
     ExportFormat,
     SearchType,
+    UnknownDateBrowseFilters,
+    UnknownDateGroupResponse,
     UserSettings,
 } from "@/types";
+import {
+    buildCalendarQueryParams,
+    buildDateBrowseDayQueryParams,
+    buildUnknownDateQueryParams,
+} from "@/lib/timezone";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 // In the browser, always use a relative base so API calls go to the same
@@ -22,6 +39,27 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 // the API container by name rather than going through nginx.
 const BROWSER_API_BASE = typeof window !== "undefined" ? "" : API_URL;
 export const API_BASE_URL = BROWSER_API_BASE;
+
+function getErrorMessage(body: unknown, status: number): string {
+    const fallback = `API error: ${status}`;
+    if (!body || typeof body !== "object") return fallback;
+
+    const { detail, message } = body as { detail?: unknown; message?: unknown };
+    if (typeof detail === "string" && detail.trim()) return detail;
+
+    if (Array.isArray(detail)) {
+        const messages = detail.flatMap((entry: unknown) => {
+            if (!entry || typeof entry !== "object") return [];
+            const { msg, loc } = entry as { msg?: unknown; loc?: unknown };
+            if (typeof msg !== "string" || !msg.trim()) return [];
+            const field = Array.isArray(loc) ? loc.slice(1).join(".") : "";
+            return [field ? `${field}: ${msg}` : msg];
+        });
+        if (messages.length) return messages.join("\n");
+    }
+
+    return typeof message === "string" && message.trim() ? message : fallback;
+}
 
 class APIClient {
     private baseUrl: string;
@@ -43,8 +81,8 @@ class APIClient {
         });
 
         if (!res.ok) {
-            const error = await res.json().catch(() => ({ message: res.statusText }));
-            throw new Error(error.detail || error.message || `API error: ${res.status}`);
+            const body: unknown = await res.json().catch(() => null);
+            throw new Error(getErrorMessage(body, res.status));
         }
 
         if (res.status === 204) {
@@ -70,19 +108,19 @@ class APIClient {
 
     // Conversations
     async listConversations(params: {
-        sortBy?: string;
-        order?: string;
+        sortBy?: SortField;
+        order?: SortOrder;
         limit?: number;
         offset?: number;
         tag?: string;
-    } = {}): Promise<PaginatedResponse<Conversation>> {
+    } = {}, signal?: AbortSignal): Promise<PaginatedResponse<Conversation>> {
         const query = new URLSearchParams();
         if (params.sortBy) query.set("sort_by", params.sortBy);
         if (params.order) query.set("order", params.order);
         if (params.limit) query.set("limit", String(params.limit));
         if (params.offset) query.set("offset", String(params.offset));
         if (params.tag) query.set("tag", params.tag);
-        return this.request(`/api/conversations?${query}`);
+        return this.request(`/api/conversations?${query}`, { signal });
     }
 
     async getConversation(id: string): Promise<ConversationDetail> {
@@ -109,6 +147,8 @@ class APIClient {
         limit?: number;
         offset?: number;
         searchType?: SearchType;
+        sortBy?: SearchSortField;
+        order?: SortOrder;
     }): Promise<PaginatedResponse<SearchResult>> {
         return this.request("/api/search", {
             method: "POST",
@@ -119,8 +159,31 @@ class APIClient {
                 limit: params.limit || 20,
                 offset: params.offset || 0,
                 search_type: params.searchType || "keyword",
+                sort_by: params.sortBy || "relevance",
+                order: params.order || "desc",
             }),
         });
+    }
+
+    async getConversationCalendar(
+        params: DateBrowseCalendarFilters
+    ): Promise<CalendarPeriodResponse> {
+        const query = buildCalendarQueryParams(params);
+        return this.request(`/api/conversations/calendar?${query}`);
+    }
+
+    async getConversationsByDate(
+        params: DateBrowseDayFilters
+    ): Promise<DateBrowseResponse> {
+        const query = buildDateBrowseDayQueryParams(params);
+        return this.request(`/api/conversations/by-date?${query}`);
+    }
+
+    async getUnknownDateConversations(
+        params: UnknownDateBrowseFilters = {}
+    ): Promise<UnknownDateGroupResponse> {
+        const query = buildUnknownDateQueryParams(params);
+        return this.request(`/api/conversations/by-date/unknown?${query}`);
     }
 
     // Tags
@@ -174,18 +237,18 @@ class APIClient {
     }
 
     // Import
-    async uploadArchive(file: File): Promise<ImportProgress> {
+    async uploadArchive(file: File): Promise<ArchiveImportProgress> {
         return this.uploadArchiveWithProgress(file);
     }
 
     async uploadArchiveWithProgress(
         file: File,
         onProgress?: (percent: number) => void
-    ): Promise<ImportProgress> {
+    ): Promise<ArchiveImportProgress> {
         const formData = new FormData();
         formData.append("file", file);
 
-        return new Promise<ImportProgress>((resolve, reject) => {
+        return new Promise<ArchiveImportProgress>((resolve, reject) => {
             const xhr = new XMLHttpRequest();
             xhr.open("POST", `${this.baseUrl}/api/import`);
 
@@ -204,8 +267,12 @@ class APIClient {
                 }
 
                 if (xhr.status >= 200 && xhr.status < 300) {
+                    if (!payload || typeof payload !== "object" || !("status" in payload)) {
+                        reject(new Error("Import server did not return an upload status"));
+                        return;
+                    }
                     onProgress?.(100);
-                    resolve(payload as ImportProgress);
+                    resolve(payload as ArchiveImportProgress);
                     return;
                 }
 
@@ -227,7 +294,7 @@ class APIClient {
         });
     }
 
-    async getImportProgress(): Promise<ImportProgress> {
+    async getImportProgress(): Promise<ArchiveImportProgress> {
         return this.request("/api/import/progress");
     }
 
@@ -304,6 +371,30 @@ class APIClient {
 
     async getEmbeddingStats(): Promise<{ total: number; withEmbeddings: number }> {
         return this.request("/api/embeddings/stats");
+    }
+
+    getLocalEmbeddingModels(): Promise<{ models: string[] }> {
+        return this.request("/api/embeddings/local/models");
+    }
+
+    getLocalEmbeddingCoverage(): Promise<LocalEmbeddingCoverage> {
+        return this.request("/api/embeddings/local/coverage");
+    }
+
+    getLocalEmbeddingJob(): Promise<{ job: LocalEmbeddingJob | null }> {
+        return this.request("/api/embeddings/local/job");
+    }
+
+    startLocalEmbeddingJob(rebuild: boolean): Promise<{ job: LocalEmbeddingJob }> {
+        return this.request("/api/embeddings/local/job", {
+            method: "POST", body: JSON.stringify({ rebuild }),
+        });
+    }
+
+    controlLocalEmbeddingJob(run_id: string, action: "pause" | "resume" | "stop"): Promise<{ job: LocalEmbeddingJob }> {
+        return this.request("/api/embeddings/local/job/control", {
+            method: "POST", body: JSON.stringify({ run_id, action }),
+        });
     }
 
     async cancelEmbeddingGeneration(): Promise<{ cancelled: boolean; message: string }> {

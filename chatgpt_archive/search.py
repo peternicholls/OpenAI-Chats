@@ -4,11 +4,13 @@ Provides keyword search with relevance ranking, snippet generation,
 date filtering, result formatting, and optional semantic/hybrid search.
 """
 
+from calendar import monthrange
 import re
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import List, Tuple
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 @dataclass
@@ -32,6 +34,7 @@ class SearchResult:
     preview: str
     relevance_score: float
     match_count: int = 1
+    update_time: float | None = None
 
 
 @dataclass
@@ -58,9 +61,8 @@ class InvalidQueryError(Exception):
 def sanitize_query(query: str) -> str:
     """Sanitize a search query for safe FTS5 usage.
 
-    Handles special FTS5 characters and converts the query to a safe
-    format. Wraps bare terms in double quotes for phrase-like matching
-    while preserving explicit FTS5 operators (AND, OR, NOT, NEAR).
+    Cleans plain terms and quotes terms with full stops for phrase matching.
+    Preserves explicit FTS5 operators, phrases, and prefix syntax.
 
     Args:
         query: Raw user search query
@@ -78,7 +80,7 @@ def sanitize_query(query: str) -> str:
 
     # If user already uses explicit FTS5 syntax (quotes, AND, OR, NOT, NEAR),
     # pass through with minimal sanitization
-    fts5_operators = re.compile(r"\b(AND|OR|NOT|NEAR)\b")
+    fts5_operators = re.compile(r"(?<!\.)\b(AND|OR|NOT|NEAR)\b(?!\.)")
     has_fts5_syntax = fts5_operators.search(query) or '"' in query or "*" in query
 
     if has_fts5_syntax:
@@ -88,9 +90,7 @@ def sanitize_query(query: str) -> str:
             query = query.replace('"', "")
         return query
 
-    # For simple queries: wrap individual terms for implicit AND matching
-    # This handles multi-word queries naturally with FTS5
-    # FTS5 implicitly ANDs space-separated tokens
+    # FTS5 implicitly ANDs space-separated terms.
     terms = query.split()
 
     # Remove FTS5 special characters from each term
@@ -98,6 +98,12 @@ def sanitize_query(query: str) -> str:
     for term in terms:
         # Strip special FTS5 characters: ^ { } ( ) : ->
         cleaned = re.sub(r"[{}()\[\]:^]", "", term)
+        if "." in cleaned:
+            cleaned = cleaned.strip(".")
+            if not cleaned:
+                continue
+            # Quoting keeps dotted compounds together and operator words literal.
+            cleaned = f'"{cleaned}"'
         if cleaned:
             safe_terms.append(cleaned)
 
@@ -112,6 +118,8 @@ def build_search_query(
     from_date: str | None = None,
     to_date: str | None = None,
     limit: int = 20,
+    sort_by: str = "relevance",
+    order: str = "desc",
 ) -> Tuple[str, list]:
     """Build the full SQL search query with optional date filtering.
 
@@ -149,12 +157,22 @@ def build_search_query(
     if date_clauses:
         date_filter = "AND " + " AND ".join(date_clauses)
 
+    order_clause = "DESC" if order.lower() == "desc" else "ASC"
+    null_handling = "NULLS LAST" if order_clause == "DESC" else "NULLS FIRST"
+
+    order_by = "match_count DESC, c.update_time DESC"
+    if sort_by == "initiated_date":
+        order_by = f"c.create_time {order_clause} {null_handling}, c.id {order_clause}"
+    elif sort_by == "updated_date":
+        order_by = f"c.update_time {order_clause} {null_handling}, c.id {order_clause}"
+
     sql = f"""
         SELECT 
             c.id as conversation_id,
             c.openai_id,
             c.title,
             c.create_time,
+            c.update_time,
             m.content as first_match_content,
             0 as score,
             COUNT(*) as match_count
@@ -164,7 +182,7 @@ def build_search_query(
         WHERE messages_fts MATCH ?
         {date_filter}
         GROUP BY c.id
-        ORDER BY match_count DESC, c.update_time DESC
+        ORDER BY {order_by}
         LIMIT ?
     """
 
@@ -202,6 +220,8 @@ def execute_search(
     from_date: str | None = None,
     to_date: str | None = None,
     limit: int = 20,
+    sort_by: str = "relevance",
+    order: str = "desc",
 ) -> SearchResults:
     """Execute a full-text search and return formatted results.
 
@@ -219,7 +239,14 @@ def execute_search(
         InvalidQueryError: If query or date format is invalid
     """
     sanitized = sanitize_query(query)
-    sql, params = build_search_query(sanitized, from_date, to_date, limit)
+    sql, params = build_search_query(
+        sanitized,
+        from_date,
+        to_date,
+        limit,
+        sort_by=sort_by,
+        order=order,
+    )
 
     try:
         cursor = conn.execute(sql, params)
@@ -233,7 +260,7 @@ def execute_search(
     results = []
     for row in rows:
         # Generate context snippet from the matched content
-        content = row[4] or ""
+        content = row[5] or ""
         preview = _generate_snippet(content, query, max_length=200)
 
         result = SearchResult(
@@ -242,8 +269,9 @@ def execute_search(
             title=row[2] or "[Untitled]",
             create_time=row[3],
             preview=preview,
-            relevance_score=abs(row[5]),  # BM25 returns negative scores
-            match_count=row[6],
+            relevance_score=abs(row[6]),  # BM25 returns negative scores
+            match_count=row[7],
+            update_time=row[4],
         )
         results.append(result)
 
@@ -252,6 +280,199 @@ def execute_search(
         total_results=len(results),
         results=results,
     )
+
+
+def _get_zoneinfo(timezone_name: str) -> ZoneInfo:
+    """Resolve a viewer timezone name to a ZoneInfo instance."""
+    try:
+        return ZoneInfo(timezone_name)
+    except ZoneInfoNotFoundError as exc:
+        raise InvalidQueryError(f"Invalid timezone: '{timezone_name}'") from exc
+
+
+def _parse_local_date(date_str: str) -> date:
+    """Parse a YYYY-MM-DD string into a date object."""
+    try:
+        return date.fromisoformat(date_str)
+    except ValueError as exc:
+        raise InvalidQueryError(f"Invalid date format: '{date_str}'. Use YYYY-MM-DD.") from exc
+
+
+def _local_day_bounds(selected_date: str, timezone_name: str) -> tuple[float, float]:
+    """Return UTC timestamp bounds for a local day using the viewer timezone."""
+    day = _parse_local_date(selected_date)
+    zone = _get_zoneinfo(timezone_name)
+
+    start_local = datetime.combine(day, time.min, tzinfo=zone)
+    end_local = start_local + timedelta(days=1)
+
+    return start_local.timestamp(), end_local.timestamp()
+
+
+def _period_end_date(period_unit: str, period_start: date) -> date:
+    """Return the inclusive end date for the requested visible period."""
+    if period_unit == "week":
+        return period_start + timedelta(days=6)
+    if period_unit == "month":
+        return date(period_start.year, period_start.month, monthrange(period_start.year, period_start.month)[1])
+    raise InvalidQueryError("period_unit must be 'month' or 'week'")
+
+
+def _build_conversation_summary(row: sqlite3.Row) -> dict:
+    """Normalize a conversation row into a shared summary dict."""
+    return {
+        "id": row["id"],
+        "openai_id": row["openai_id"],
+        "title": row["title"],
+        "create_time": row["create_time"],
+        "update_time": row["update_time"],
+        "model": row["model_slug"],
+        "is_favorite": bool(row["is_favorite"]),
+        "message_count": row["message_count"],
+    }
+
+
+def get_calendar_period_summary(
+    conn: sqlite3.Connection,
+    period_unit: str,
+    period_start: str,
+    timezone_name: str,
+    range_start: str | None = None,
+    range_end: str | None = None,
+) -> dict:
+    """Return local-date conversation counts for a visible calendar period."""
+    period_start_date = _parse_local_date(period_start)
+    period_end_date = _period_end_date(period_unit, period_start_date)
+    zone = _get_zoneinfo(timezone_name)
+
+    range_start_date = _parse_local_date(range_start) if range_start else None
+    range_end_date = _parse_local_date(range_end) if range_end else None
+
+    utc_start = datetime.combine(period_start_date, time.min, tzinfo=zone).timestamp()
+    utc_end = datetime.combine(period_end_date + timedelta(days=1), time.min, tzinfo=zone).timestamp()
+
+    rows = conn.execute(
+        "SELECT create_time FROM conversations WHERE create_time IS NOT NULL AND create_time >= ? AND create_time < ?",
+        (utc_start, utc_end),
+    ).fetchall()
+
+    counts = {
+        (period_start_date + timedelta(days=offset)).isoformat(): 0
+        for offset in range((period_end_date - period_start_date).days + 1)
+    }
+
+    for row in rows:
+        local_date = datetime.fromtimestamp(row["create_time"], tz=timezone.utc).astimezone(zone).date()
+        if range_start_date and local_date < range_start_date:
+            continue
+        if range_end_date and local_date > range_end_date:
+            continue
+        key = local_date.isoformat()
+        if key in counts:
+            counts[key] += 1
+
+    unknown_date_count = conn.execute(
+        "SELECT COUNT(*) FROM conversations WHERE create_time IS NULL"
+    ).fetchone()[0]
+
+    days = []
+    for day_str, conversation_count in counts.items():
+        day_date = _parse_local_date(day_str)
+        in_range = True
+        if range_start_date and day_date < range_start_date:
+            in_range = False
+        if range_end_date and day_date > range_end_date:
+            in_range = False
+        days.append(
+            {
+                "date": day_str,
+                "conversation_count": conversation_count,
+                "has_conversations": conversation_count > 0,
+                "is_selected": False,
+                "is_in_range": in_range if (range_start_date or range_end_date) else False,
+            }
+        )
+
+    return {
+        "period_unit": period_unit,
+        "period_start": period_start_date.isoformat(),
+        "period_end": period_end_date.isoformat(),
+        "timezone": timezone_name,
+        "range_start": range_start_date.isoformat() if range_start_date else None,
+        "range_end": range_end_date.isoformat() if range_end_date else None,
+        "days": days,
+        "unknown_date_count": unknown_date_count,
+    }
+
+
+def get_conversations_for_date(
+    conn: sqlite3.Connection,
+    selected_date: str,
+    timezone_name: str,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    """Return a deterministically ordered page of conversations for one local day."""
+    utc_start, utc_end = _local_day_bounds(selected_date, timezone_name)
+
+    total = conn.execute(
+        "SELECT COUNT(*) FROM conversations WHERE create_time IS NOT NULL AND create_time >= ? AND create_time < ?",
+        (utc_start, utc_end),
+    ).fetchone()[0]
+
+    rows = conn.execute(
+        """
+        SELECT c.id, c.openai_id, c.title, c.create_time, c.update_time,
+               c.model_slug, c.is_favorite,
+               (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id) as message_count
+        FROM conversations c
+        WHERE c.create_time IS NOT NULL AND c.create_time >= ? AND c.create_time < ?
+        ORDER BY c.create_time DESC, c.update_time DESC NULLS LAST, c.openai_id ASC
+        LIMIT ? OFFSET ?
+        """,
+        (utc_start, utc_end, limit, offset),
+    ).fetchall()
+
+    return {
+        "selected_date": selected_date,
+        "timezone": timezone_name,
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "items": [_build_conversation_summary(row) for row in rows],
+    }
+
+
+def get_unknown_date_group(
+    conn: sqlite3.Connection,
+    limit: int = 20,
+    offset: int = 0,
+) -> dict:
+    """Return a deterministically ordered page of conversations lacking initiated dates."""
+    total = conn.execute(
+        "SELECT COUNT(*) FROM conversations WHERE create_time IS NULL"
+    ).fetchone()[0]
+
+    rows = conn.execute(
+        """
+        SELECT c.id, c.openai_id, c.title, c.create_time, c.update_time,
+               c.model_slug, c.is_favorite,
+               (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id) as message_count
+        FROM conversations c
+        WHERE c.create_time IS NULL
+        ORDER BY c.update_time DESC NULLS LAST, c.openai_id ASC
+        LIMIT ? OFFSET ?
+        """,
+        (limit, offset),
+    ).fetchall()
+
+    return {
+        "label": "Unknown date",
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "items": [_build_conversation_summary(row) for row in rows],
+    }
 
 
 def format_results_human(results: SearchResults) -> str:
@@ -590,6 +811,8 @@ def _fallback_semantic_search(
     from_date: str | None,
     to_date: str | None,
     limit: int,
+    *,
+    local_model_key: str | None = None,
 ) -> SearchResults:
     """Fallback semantic search using brute-force cosine similarity.
 
@@ -610,6 +833,12 @@ def _fallback_semantic_search(
         date_clauses.append("c.create_time <= ?")
         date_params.append(to_ts)
 
+    embedding_table = "message_embeddings"
+    if local_model_key is not None:
+        embedding_table = "local_embeddings"
+        date_clauses.append("e.model_key = ?")
+        date_params.append(local_model_key)
+
     date_filter = ""
     if date_clauses:
         date_filter = "AND " + " AND ".join(date_clauses)
@@ -623,7 +852,7 @@ def _fallback_semantic_search(
             c.title,
             c.create_time,
             m.content
-        FROM message_embeddings e
+        FROM {embedding_table} e
         JOIN messages m ON e.message_id = m.id
         JOIN conversations c ON m.conversation_id = c.id
         WHERE 1=1
@@ -638,6 +867,8 @@ def _fallback_semantic_search(
 
     for row in cursor:
         embedding = deserialize_embedding(row[1])
+        if len(embedding) != len(query_embedding):
+            continue
 
         # Cosine similarity
         dot_product = sum(a * b for a, b in zip(query_embedding, embedding))
@@ -683,12 +914,24 @@ def _fallback_semantic_search(
     )
 
 
+def rank_local_embeddings(
+    conn: sqlite3.Connection, model_key: str, query_embedding: list[float], query: str,
+    from_date: str | None = None, to_date: str | None = None, limit: int = 20,
+) -> SearchResults:
+    """Rank only vectors from the selected local model revision."""
+    return _fallback_semantic_search(
+        conn, query_embedding, query, from_date, to_date, limit, local_model_key=model_key
+    )
+
+
 def execute_hybrid_search(
     conn: sqlite3.Connection,
     query: str,
     from_date: str | None = None,
     to_date: str | None = None,
     limit: int = 20,
+    *,
+    semantic_results: SearchResults | None = None,
 ) -> SearchResults:
     """Execute hybrid search combining FTS5 keyword and vector semantic search.
 
@@ -712,12 +955,13 @@ def execute_hybrid_search(
         keyword_results = SearchResults(query=query, total_results=0, results=[])
 
     # Run semantic search
-    try:
-        semantic_results = execute_semantic_search(
-            conn, query, from_date, to_date, limit
-        )
-    except (InvalidQueryError, Exception):
-        semantic_results = SearchResults(query=query, total_results=0, results=[])
+    if semantic_results is None:
+        try:
+            semantic_results = execute_semantic_search(
+                conn, query, from_date, to_date, limit
+            )
+        except Exception:
+            semantic_results = SearchResults(query=query, total_results=0, results=[])
 
     # Merge using reciprocal rank fusion (RRF)
     # RRF score = sum(1 / (k + rank)) for each ranking list where result appears

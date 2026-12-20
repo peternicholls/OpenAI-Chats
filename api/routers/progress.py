@@ -6,17 +6,17 @@ import json
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from api.models.responses import ImportProgress
+from api.models.responses import ArchiveImportProgress, ImportProgress
 from api.services import archive_service
 
 router = APIRouter(tags=["Progress"])
 
 
-@router.get("/api/import/progress", response_model=ImportProgress)
-async def get_import_progress() -> ImportProgress:
+@router.get("/api/import/progress", response_model_exclude_unset=True)
+async def get_import_progress() -> ArchiveImportProgress:
     """Get current import progress status."""
     progress = archive_service.get_import_progress()
-    return ImportProgress(**progress)
+    return ArchiveImportProgress(**progress)
 
 
 @router.get("/api/import/progress/stream")
@@ -30,14 +30,14 @@ async def stream_import_progress(request: Request) -> StreamingResponse:
             if await request.is_disconnected():
                 break
 
-            progress = archive_service.get_import_progress()
-            progress_json = json.dumps(progress)
+            progress = await get_import_progress()
+            progress_json = progress.model_dump_json(exclude_unset=True)
 
             if progress_json != last_status:
                 yield f"data: {progress_json}\n\n"
                 last_status = progress_json
 
-                if progress.get("status") in ("complete", "error", "idle", "cancelled"):
+                if progress.status in ("complete", "error", "idle", "cancelled"):
                     break
 
             await asyncio.sleep(1)

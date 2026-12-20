@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { ArrowLeft, Download, Star } from "lucide-react";
+import { ArrowLeft, Download, Star, Trash2 } from "lucide-react";
 import { TagEditor } from "@/components/tags/TagEditor";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { ConversationDetail } from "@/types";
@@ -28,6 +28,7 @@ function isSameDay(t1: number | null, t2: number | null): boolean {
 interface ConversationHeaderProps {
     conversation: ConversationDetail;
     onExport?: () => void;
+    onDelete?: () => void;
     onToggleFavorite?: () => void;
     isFavorite?: boolean;
 }
@@ -35,6 +36,7 @@ interface ConversationHeaderProps {
 export function ConversationHeader({
     conversation,
     onExport,
+    onDelete,
     onToggleFavorite,
     isFavorite,
 }: ConversationHeaderProps) {
@@ -86,6 +88,11 @@ export function ConversationHeader({
                         </Tooltip>
                     )}
 
+                    {onDelete && (
+                        <Button variant="ghost" size="icon" onClick={onDelete} aria-label="Delete conversation" className="h-8 w-8 text-destructive">
+                            <Trash2 className="h-4 w-4" />
+                        </Button>
+                    )}
                 </div>
             </div>
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] text-muted-foreground">

@@ -30,7 +30,6 @@ from chatgpt_archive.db import (
     list_conversations_by_tag as db_list_by_tag,
 )
 from chatgpt_archive import importer
-from chatgpt_archive.media import get_archive_media_dir, persist_archive_media
 from chatgpt_archive.search import (
     execute_search,
     format_results_human,
@@ -115,42 +114,33 @@ def main(ctx: click.Context, db: str | None, json_output: bool) -> None:
 
 
 @main.command("import")  # type: ignore[attr-defined]
-@click.argument("archive_dir", type=click.Path(exists=True, file_okay=False))
+@click.argument("archive_path", type=click.Path(exists=True, path_type=Path))
 @click.pass_context
-def import_archive(ctx: click.Context, archive_dir: str) -> None:
+def import_archive(ctx: click.Context, archive_path: Path) -> None:
     """Import conversations from ChatGPT export archive.
 
-    ARCHIVE_DIR is the path to the extracted ChatGPT export directory
-    containing conversations.json.
+    ARCHIVE_PATH is a ChatGPT export ZIP or extracted export directory.
 
     \b
     Example:
-        chatgpt-archive import ~/Downloads/chatgpt-export/
+        chatgpt-archive import ~/Downloads/chatgpt-export.zip
     """
     db_path = ctx.obj["db_path"]
     json_output = ctx.obj["json_output"]
-    archive_path = Path(archive_dir)
 
     try:
         if not json_output:
             click.echo(f"Importing from {archive_path}...")
 
-        # Progress tracking
-        total = 0
-
         def progress_callback(current: int, total_count: int) -> None:
-            nonlocal total
-            total = total_count
             if not json_output and current % 100 == 0:
                 click.echo(
                     f"  Processed {current}/{total_count} conversations...", err=True
                 )
 
         # Run import
-        conversations_imported, messages_imported = importer.import_archive(
-            archive_path, db_path, progress_callback
-        )
-        media_dir = persist_archive_media(archive_path)
+        refresh = importer.refresh_archive(archive_path, db_path, progress_callback)
+        delta = refresh.delta
 
         # Get database size
         db_size = get_db_size(db_path)
@@ -159,19 +149,22 @@ def import_archive(ctx: click.Context, archive_dir: str) -> None:
         if json_output:
             result = {
                 "status": "success",
-                "conversations_imported": conversations_imported,
-                "messages_imported": messages_imported,
+                "conversations_imported": refresh.conversations_processed,
+                "messages_imported": delta.messages_added,
+                "delta": delta.as_dict(),
                 "database_path": str(db_path),
                 "database_size_bytes": db_size,
-                "archive_media_dir": str(media_dir),
             }
             click.echo(json.dumps(result, indent=2))
         else:
             click.echo("\n✓ Import complete!")
-            click.echo(f"  Conversations: {conversations_imported}")
-            click.echo(f"  Messages: {messages_imported}")
+            if delta.no_changes:
+                click.echo("No changes to the archive.")
+            click.echo(f"  Conversations added: {delta.conversations_added}")
+            click.echo(f"  Conversations updated: {delta.conversations_updated}")
+            click.echo(f"  Conversations unchanged: {delta.conversations_unchanged}")
+            click.echo(f"  Messages added: {delta.messages_added}")
             click.echo(f"  Database: {db_path} ({db_size / 1024 / 1024:.1f} MB)")
-            click.echo(f"  Archive media: {media_dir}")
 
         sys.exit(0)
 
@@ -191,58 +184,13 @@ def import_archive(ctx: click.Context, archive_dir: str) -> None:
             click.echo(f"Error: {e}", err=True)
         sys.exit(2)
 
-    except Exception as e:
+    except importer.ImportError as e:
         if json_output:
             error = {"status": "error", "error": "import_failed", "message": str(e)}
             click.echo(json.dumps(error), err=True)
         else:
             click.echo(f"Error: Import failed: {e}", err=True)
         sys.exit(3)
-
-
-@main.command("verify-media")  # type: ignore[attr-defined]
-@click.argument(
-    "archive_dir", type=click.Path(exists=True, file_okay=False), required=False
-)
-@click.pass_context
-def verify_media(ctx: click.Context, archive_dir: str | None) -> None:
-    """Verify the configured archive media directory exists and is readable."""
-    json_output = ctx.obj["json_output"]
-    resolved_dir = (
-        Path(archive_dir).expanduser()
-        if archive_dir
-        else get_archive_media_dir(db_path=ctx.obj["db_path"])
-    )
-
-    exists = resolved_dir.exists()
-    conversations_json = (resolved_dir / "conversations.json").exists()
-    root_files = (
-        sum(1 for path in resolved_dir.glob("file-*") if path.is_file())
-        if exists
-        else 0
-    )
-    conversation_dirs = (
-        sum(1 for path in resolved_dir.iterdir() if path.is_dir()) if exists else 0
-    )
-
-    payload = {
-        "archive_media_dir": str(resolved_dir),
-        "exists": exists,
-        "has_conversations_json": conversations_json,
-        "root_file_count": root_files,
-        "conversation_dir_count": conversation_dirs,
-    }
-
-    if json_output:
-        click.echo(json.dumps(payload, indent=2))
-    else:
-        click.echo(f"Archive media directory: {resolved_dir}")
-        click.echo(f"  Exists: {'yes' if exists else 'no'}")
-        click.echo(f"  conversations.json: {'yes' if conversations_json else 'no'}")
-        click.echo(f"  Root files: {root_files}")
-        click.echo(f"  Conversation directories: {conversation_dirs}")
-
-    sys.exit(0 if exists else 1)
 
 
 @main.command()  # type: ignore[attr-defined]

@@ -41,6 +41,35 @@ class TestImportProgressStream:
     """SSE termination behaviour for /api/import/progress/stream."""
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("delta", [None, {
+        "conversations_added": 1, "conversations_updated": 0,
+        "conversations_unchanged": 0, "messages_added": 2, "no_changes": False,
+    }])
+    async def test_restore_complete_progress(self, tmp_path, monkeypatch, delta):
+        from api.routers.progress import get_import_progress, stream_import_progress
+        from api.services import archive_service
+
+        snapshot = {"status": "complete", "current": 1, "total": 1, "percent": 100.0}
+        if delta is not None:
+            snapshot["delta"] = delta
+        state = tmp_path / "progress_state.json"
+        state.write_text(json.dumps({"import": snapshot}), encoding="utf-8")
+        monkeypatch.setattr(archive_service, "_progress_state_path", lambda: state)
+        monkeypatch.setattr(archive_service, "_import_progress", {})
+        archive_service.load_persisted_progress()
+
+        polled = (await get_import_progress()).model_dump(exclude_unset=True)
+        streamed = await stream_import_progress(_idle_request())
+        assert await _drain(streamed.body_iterator) == [polled]
+        if delta is None:
+            assert polled["status"] == "idle"
+            assert polled["current"] == polled["total"] == polled["percent"] == 0
+            assert "delta" not in polled
+        else:
+            assert polled["status"] == "complete"
+            assert polled["delta"] == delta
+
+    @pytest.mark.asyncio
     async def test_stream_terminates_on_complete(self):
         progress = {
             "status": "complete",

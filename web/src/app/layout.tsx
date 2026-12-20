@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
@@ -60,7 +61,7 @@ export default function RootLayout({
               Skip to main content
             </a>
             <div className="flex h-screen overflow-hidden">
-              <Sidebar />
+              <Suspense fallback={null}><Sidebar /></Suspense>
               <div className="flex flex-1 flex-col overflow-hidden">
                 <Header />
                 <main

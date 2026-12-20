@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Query
@@ -9,7 +10,7 @@ from pydantic import BaseModel
 
 from api.models.requests import EmbeddingRequest
 from api.models.responses import ImportProgress
-from api.services import archive_service, settings_service
+from api.services import archive_service, local_embeddings, settings_service
 
 router = APIRouter(tags=["Embeddings"])
 logger = logging.getLogger(__name__)
@@ -25,6 +26,64 @@ class ValidateKeyRequest(BaseModel):
     """API key validation request body."""
 
     api_key: str | None = None
+
+
+class LocalEmbeddingRequest(BaseModel):
+    rebuild: bool = False
+
+
+class LocalJobControl(BaseModel):
+    action: Literal["pause", "resume", "stop"]
+    run_id: str
+
+
+@router.get("/api/embeddings/local/models")
+def list_local_models() -> dict:
+    try:
+        return {"models": [model.name for model in local_embeddings.list_models()]}
+    except local_embeddings.LocalEmbeddingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/api/embeddings/local/coverage")
+def local_coverage() -> dict:
+    try:
+        model = local_embeddings.resolve_model(settings_service.get_setting("ollama_model"))
+        return {"model": model.name, "years": local_embeddings.coverage(model)}
+    except local_embeddings.LocalEmbeddingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.get("/api/embeddings/local/job")
+def get_local_job() -> dict:
+    return {"job": local_embeddings.get_job()}
+
+
+@router.post("/api/embeddings/local/job", status_code=202)
+def start_local_job(request: LocalEmbeddingRequest, background_tasks: BackgroundTasks) -> dict:
+    if settings_service.get_setting("embedding_provider") != "ollama":
+        raise HTTPException(status_code=409, detail="Select Local Ollama in Embeddings settings first.")
+    try:
+        model = local_embeddings.resolve_model(settings_service.get_setting("ollama_model"))
+        job = local_embeddings.start(model, request.rebuild)
+    except local_embeddings.JobConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except local_embeddings.LocalEmbeddingError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if job["status"] == "running":
+        background_tasks.add_task(local_embeddings.run, job["run_id"])
+    return {"job": job}
+
+
+@router.post("/api/embeddings/local/job/control", status_code=202)
+def control_local_job(request: LocalJobControl, background_tasks: BackgroundTasks) -> dict:
+    try:
+        job = local_embeddings.control(request.action, request.run_id)
+    except local_embeddings.JobConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if request.action == "resume":
+        background_tasks.add_task(local_embeddings.run, job["run_id"])
+    return {"job": job}
 
 
 async def validate_openai_api_key(api_key: str) -> tuple[bool, str]:
@@ -172,6 +231,9 @@ async def generate_embeddings(
                 percent=100.0,
                 message="Use GET /api/embeddings/estimate for cost estimation",
             )
+
+        if settings_service.get_setting("embedding_provider") == "ollama":
+            raise HTTPException(status_code=409, detail="Use the local Ollama queue for this archive.")
 
         # Validate API key before starting generation
         api_key = settings_service.get_setting("openai_api_key")

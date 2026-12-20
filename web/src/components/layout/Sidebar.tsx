@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense } from "react";
-import { ArrowLeft, ArrowRight, Download, HelpCircle, MessageSquare, Settings, Upload, X } from "lucide-react";
+import { Suspense, useEffect } from "react";
+import { CalendarDays, ArrowLeft, ArrowRight, Download, HelpCircle, MessageSquare, Settings, Upload, X } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { buildBrowseLocation, DATE_BROWSE_RETURN_TO_KEY, sanitizeReturnTo } from "@/lib/dateBrowseNavigation";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { SidebarConversationList } from "@/components/layout/SidebarConversationList";
@@ -30,6 +32,29 @@ const FOOTER_LINKS: Array<{
             external: true,
         },
     ];
+
+function DateBrowseLink({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: () => void }) {
+    const pathname = usePathname();
+    const searchParams = useSearchParams();
+    const location = buildBrowseLocation(pathname, searchParams.toString());
+    const returnTo = sanitizeReturnTo(location);
+    useEffect(() => {
+        if (returnTo) window.sessionStorage.setItem(DATE_BROWSE_RETURN_TO_KEY, returnTo);
+    }, [returnTo]);
+    return (
+        <Link
+            href={returnTo ? `/date?returnTo=${encodeURIComponent(returnTo)}` : "/date"}
+            onClick={onNavigate}
+            aria-label="Browse by date"
+            className={compact
+                ? "flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
+                : "flex items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] text-muted-foreground hover:bg-muted hover:text-foreground"}
+        >
+            <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            {!compact && <span>Browse by date</span>}
+        </Link>
+    );
+}
 
 function CollapsedRail() {
     const { toggleCollapsed } = useSidebarUi();
@@ -68,6 +93,7 @@ function CollapsedRail() {
                 </Tooltip>
             </div>
             <div className="mt-auto flex flex-col items-center gap-1 px-2 pb-3">
+                <Suspense fallback={null}><DateBrowseLink compact /></Suspense>
                 {FOOTER_LINKS.map(({ name, href, icon: Icon, tooltip, external }) => (
                     <Tooltip key={name}>
                         <TooltipTrigger asChild>
@@ -159,6 +185,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
             <hr className="border-border" role="presentation" />
             <nav aria-label="Utilities" className="shrink-0 px-2 py-2">
+                <Suspense fallback={null}><DateBrowseLink onNavigate={onNavigate} /></Suspense>
                 <ul className="grid grid-cols-2 gap-1">
                     {FOOTER_LINKS.map(({ name, href, icon: Icon, tooltip, external }) => (
                         <li key={name}>

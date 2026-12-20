@@ -73,6 +73,7 @@ END;
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_messages_parent ON messages(parent_id);
 CREATE INDEX IF NOT EXISTS idx_conversations_create_time ON conversations(create_time);
+CREATE INDEX IF NOT EXISTS idx_conversations_update_time ON conversations(update_time);
 CREATE INDEX IF NOT EXISTS idx_conversations_title ON conversations(title);
 
 -- Tags system
@@ -90,6 +91,32 @@ CREATE TABLE IF NOT EXISTS conversation_tags (
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversation_tags_tag ON conversation_tags(tag_id);
+
+CREATE TABLE IF NOT EXISTS local_embeddings (
+    model_key TEXT NOT NULL,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    embedding BLOB NOT NULL,
+    PRIMARY KEY (model_key, message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_local_embeddings_message ON local_embeddings(message_id);
+
+CREATE TABLE IF NOT EXISTS local_embedding_job (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    run_id TEXT NOT NULL,
+    model TEXT NOT NULL,
+    model_key TEXT NOT NULL,
+    status TEXT NOT NULL,
+    rebuild INTEGER NOT NULL,
+    last_id INTEGER NOT NULL DEFAULT 0,
+    max_id INTEGER NOT NULL,
+    total INTEGER NOT NULL,
+    completed INTEGER NOT NULL DEFAULT 0,
+    batches INTEGER NOT NULL DEFAULT 0,
+    active_seconds REAL NOT NULL DEFAULT 0,
+    active_since REAL,
+    timed_messages INTEGER NOT NULL DEFAULT 0,
+    error TEXT
+);
 """
 
 # Embeddings schema (separate so it can be applied when semantic feature is enabled)
@@ -127,6 +154,24 @@ _MIGRATIONS = [
         "ALTER TABLE messages ADD COLUMN metadata TEXT DEFAULT '{}'",
     ),
 ]
+
+
+def _upgrade_local_job_timing(conn: sqlite3.Connection) -> None:
+    # Other branches can have used the same numeric migration IDs on this database.
+    timing = {
+        "active_seconds": "ALTER TABLE local_embedding_job ADD COLUMN active_seconds REAL NOT NULL DEFAULT 0",
+        "active_since": "ALTER TABLE local_embedding_job ADD COLUMN active_since REAL",
+        "timed_messages": "ALTER TABLE local_embedding_job ADD COLUMN timed_messages INTEGER NOT NULL DEFAULT 0",
+    }
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(local_embedding_job)")}
+    if not columns or timing.keys() <= columns:
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(local_embedding_job)")}
+        for column, ddl in timing.items():
+            if column not in columns:
+                conn.execute(ddl)
 
 
 def run_migrations(conn: sqlite3.Connection) -> None:
@@ -167,6 +212,8 @@ def run_migrations(conn: sqlite3.Connection) -> None:
                 (version,),
             )
             conn.commit()
+
+    _upgrade_local_job_timing(conn)
 
 
 def get_db_path() -> Path:
@@ -504,6 +551,8 @@ def list_conversations(
     # Map sort_by to actual SQL columns
     sort_map = {
         "date": "c.create_time",
+        "initiated_date": "c.create_time",
+        "updated_date": "c.update_time",
         "title": "c.title",
         "messages": "message_count",
     }
@@ -524,7 +573,7 @@ def list_conversations(
                c.model_slug, c.is_archived, c.is_favorite,
                (SELECT COUNT(*) FROM messages WHERE conversation_id = c.id) as message_count
         FROM conversations c
-        ORDER BY {sort_column} {order_clause} {null_handling}
+        ORDER BY {sort_column} {order_clause} {null_handling}, c.id {order_clause}
         LIMIT ? OFFSET ?
     """
 
@@ -787,6 +836,8 @@ def list_conversations_by_tag(
     """
     sort_map = {
         "date": "c.create_time",
+        "initiated_date": "c.create_time",
+        "updated_date": "c.update_time",
         "title": "c.title",
         "messages": "message_count",
     }
@@ -813,7 +864,7 @@ def list_conversations_by_tag(
         JOIN conversation_tags ct ON c.id = ct.conversation_id
         JOIN tags t ON ct.tag_id = t.id
         WHERE t.name = ? COLLATE NOCASE
-        ORDER BY {sort_column} {order_clause} {null_handling}
+        ORDER BY {sort_column} {order_clause} {null_handling}, c.id {order_clause}
         LIMIT ? OFFSET ?
     """
 

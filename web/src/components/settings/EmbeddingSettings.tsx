@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useSettings } from "@/hooks/useSettings";
+import { useSettings, useUpdateSettings } from "@/hooks/useSettings";
+import { LocalEmbeddingSettings } from "@/components/settings/LocalEmbeddingSettings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
@@ -12,6 +13,37 @@ import { AlertCircle, CheckCircle, Loader2, Play, Square, DollarSign, Sparkles }
 import type { ImportProgress } from "@/types";
 
 export function EmbeddingSettings() {
+    const settings = useSettings();
+    const update = useUpdateSettings();
+    const provider = settings.data?.embedding_provider ?? "openai";
+    if (settings.isPending) return <p role="status">Loading embedding settings...</p>;
+    if (settings.isError) return <p role="alert">Could not load embedding settings.</p>;
+
+    return (
+        <div className="space-y-5">
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-2 border-b pb-4">
+                <div className="space-y-1">
+                    <label htmlFor="embedding-provider" className="block text-sm font-medium">Embedding provider</label>
+                    <select id="embedding-provider" value={provider} disabled={update.isPending}
+                        className="h-9 rounded-md border bg-background px-3 text-sm"
+                        onChange={(event) => update.mutate({
+                            embedding_provider: event.target.value === "ollama" ? "ollama" : "openai",
+                        })}>
+                        <option value="openai">OpenAI</option>
+                        <option value="ollama">Local Ollama</option>
+                    </select>
+                </div>
+                <p className="text-sm text-muted-foreground">Used for indexing and semantic search.</p>
+            </div>
+            {update.isError && <p role="alert" className="text-sm text-destructive">{update.error.message}</p>}
+            {provider === "ollama" ? (
+                <LocalEmbeddingSettings model={settings.data?.ollama_model ?? "nomic-embed-text:latest"} />
+            ) : <OpenAIEmbeddingSettings />}
+        </div>
+    );
+}
+
+function OpenAIEmbeddingSettings() {
     const { data: settings } = useSettings();
     const [isGenerating, setIsGenerating] = useState(false);
     const [progress, setProgress] = useState<ImportProgress | null>(null);

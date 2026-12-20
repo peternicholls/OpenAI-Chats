@@ -14,8 +14,11 @@ export function useUpdateSettings() {
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: (settings: Partial<UserSettings>) => api.updateSettings(settings),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: queryKeys.settings.all });
+        onSuccess: (settings, updates) => {
+            queryClient.setQueryData(queryKeys.settings.all, settings);
+            if (updates.embedding_provider !== undefined || updates.ollama_model !== undefined) {
+                void queryClient.invalidateQueries({ queryKey: queryKeys.search.all });
+            }
         },
     });
 }

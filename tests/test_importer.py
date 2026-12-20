@@ -2,12 +2,193 @@
 
 import json
 import sqlite3
-from pathlib import Path
+from contextlib import closing
+from zipfile import ZipFile
 
 import pytest
 
 from chatgpt_archive import importer
 from chatgpt_archive.db import init_db
+
+
+def _chat(chat_id, title, time, **messages):
+    return {
+        "id": chat_id,
+        "title": title,
+        "update_time": time,
+        "mapping": {
+            key: {"message": {"author": {"role": "user"}, "content": {"parts": [text]}}}
+            for key, text in messages.items()
+        },
+    }
+
+
+def _export(path, *chats):
+    path.mkdir(exist_ok=True)
+    (path / "conversations.json").write_text(json.dumps(chats), encoding="utf-8")
+    return path
+
+
+def _split_export(tmp_path, zipped, payloads):
+    source = tmp_path / ("source.zip" if zipped else "source")
+    if zipped:
+        with ZipFile(source, "w") as archive:
+            for name, content in payloads.items():
+                archive.writestr(name, content)
+    else:
+        source.mkdir()
+        for name, content in payloads.items():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+    return source
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+@pytest.mark.parametrize("prefix", ["", "export/"])
+def test_split_export_import_and_repeat(tmp_path, zipped, prefix):
+    first = _chat("first", "First", 1, one="orchid")
+    second = _chat("second", "Second", 2, two="violet")
+    source = _split_export(tmp_path, zipped, {
+        prefix + "conversations-001.json": json.dumps([second, first]),
+        prefix + "conversations-000.json": json.dumps([first]),
+        prefix + "conversation_summaries.json": "{}",
+    })
+    db_path = tmp_path / "index.db"
+    result = importer.refresh_archive(source, db_path)
+    assert result.conversations_processed == 3
+    assert result.delta.conversations_added == 2
+    assert result.delta.messages_added == 2
+    assert importer.refresh_archive(source, db_path).delta.no_changes
+
+
+@pytest.mark.parametrize("zipped", [False, True])
+@pytest.mark.parametrize("last_name, last_content, error", [
+    ("conversations-001.json", "invalid JSON", importer.InvalidJSONError),
+    ("conversations-001.json", json.dumps([_chat("first", "Conflict", 1)]), importer.InvalidJSONError),
+    ("conversations-002.json", "[]", importer.InvalidArchiveError),
+    ("conversations.json", "[]", importer.InvalidArchiveError),
+    ("other/conversations-001.json", "[]", importer.InvalidArchiveError),
+])
+def test_invalid_split_export_does_not_write(tmp_path, zipped, last_name, last_content, error):
+    db_path = tmp_path / "index.db"
+    source = _split_export(tmp_path, zipped, {
+        "conversations-000.json": json.dumps([_chat("first", "First", 1)]),
+        last_name: last_content,
+    })
+    with pytest.raises(error):
+        importer.refresh_archive(source, db_path)
+    assert not db_path.exists()
+
+
+def test_empty_export_placeholder_is_reported_and_skipped(tmp_path, caplog):
+    source = _export(tmp_path / "source", _chat("first", "First", 1), {})
+    result = importer.refresh_archive(source, tmp_path / "index.db")
+    assert result.conversations_processed == 2
+    assert result.delta.conversations_added == 1
+    assert "Skipping empty conversation placeholder at record 2" in caplog.text
+
+
+def test_refresh_adds_only_delta_and_preserves_local_history(tmp_path):
+    db_path = tmp_path / "index.db"
+    saved = _chat("saved", "Before", None, original="originalorchid")
+    omitted = _chat("omitted", "Omitted", 1, missing="retainedorchid")
+    quiet = _chat("quiet", "Quiet", 1)
+    saved["is_archived"] = True
+    importer.import_archive(_export(tmp_path / "baseline", saved, omitted, quiet), db_path)
+    with closing(init_db(db_path)) as conn, conn:
+        saved_id = conn.execute("SELECT id FROM conversations WHERE openai_id='saved'").fetchone()[0]
+        conn.execute("UPDATE conversations SET is_favorite=1 WHERE id=?", (saved_id,))
+        conn.execute("INSERT INTO tags (id, name) VALUES (1, 'local')")
+        conn.execute("INSERT INTO conversation_tags VALUES (?, 1)", (saved_id,))
+
+    changed = _chat("saved", "Same title", 2, original="ignorededit", followup="followuporchid")
+    new = _chat("new", "Same title", 2, followup="neworchid")
+    path = _export(tmp_path / "fresh", changed, new, quiet, new)
+    result = importer.refresh_archive(path, db_path)
+    assert result.delta.as_dict() == {
+        "conversations_added": 1, "conversations_updated": 1,
+        "conversations_unchanged": 1, "messages_added": 2, "no_changes": False,
+    }
+    assert result.conversations_processed == 4
+    assert importer.refresh_archive(path, db_path).delta.no_changes
+
+    for timestamp in (1, 2, None):
+        stale = _chat("saved", "Do not replace", timestamp)
+        stale["is_archived"] = False
+        assert importer.refresh_archive(_export(path, stale), db_path).delta.no_changes
+    assert importer.refresh_archive(_export(path), db_path).delta.no_changes
+
+    with closing(init_db(db_path)) as conn:
+        row = conn.execute("SELECT * FROM conversations WHERE openai_id='saved'").fetchone()
+        assert (row["id"], row["title"], row["is_favorite"], row["is_archived"]) == (
+            saved_id, "Same title", 1, 1,
+        )
+        assert conn.execute("SELECT conversation_id FROM conversation_tags").fetchone()[0] == saved_id
+        assert conn.execute("SELECT COUNT(*) FROM conversations WHERE title='Same title'").fetchone()[0] == 2
+        for term in ("originalorchid", "retainedorchid", "followuporchid", "neworchid"):
+            assert conn.execute("SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH ?", (term,)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("bad", [{"title": "No ID"}, {"id": "new", "title": "Conflicting copy"}])
+def test_refresh_rejects_bad_input_without_writes(tmp_path, bad):
+    db_path = tmp_path / "index.db"
+    importer.import_archive(_export(tmp_path / "baseline", _chat("saved", "Saved", 1)), db_path)
+    source = _export(tmp_path / "fresh", _chat("new", "New", 2, msg="notindexed"), bad)
+    with pytest.raises(importer.InvalidJSONError):
+        importer.refresh_archive(source, db_path)
+    with closing(init_db(db_path)) as conn:
+        assert conn.execute("SELECT openai_id FROM conversations").fetchone()[0] == "saved"
+        assert conn.execute("SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'notindexed'").fetchone()[0] == 0
+
+
+def test_refresh_rolls_back_conversations_messages_and_fts_on_write_failure(tmp_path):
+    db_path = tmp_path / "index.db"
+    importer.import_archive(_export(tmp_path / "baseline", _chat("saved", "Before", 1)), db_path)
+    with closing(init_db(db_path)) as conn, conn:
+        conn.execute("""CREATE TRIGGER fail_import BEFORE INSERT ON messages
+            WHEN new.openai_id='fail' BEGIN SELECT RAISE(ABORT, 'test write failure'); END""")
+
+    source = _export(tmp_path / "fresh", _chat("saved", "After", 2, added="uncommittedorchid"),
+                     _chat("new", "New", 2, fail="failure"))
+    progress = []
+    with pytest.raises(importer.ImportError, match="test write failure"):
+        importer.refresh_archive(source, db_path, lambda current, total: progress.append(current))
+    assert progress == [1]
+    with closing(init_db(db_path)) as conn:
+        assert [row[0] for row in conn.execute("SELECT title FROM conversations")] == ["Before"]
+        assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'uncommittedorchid'").fetchone()[0] == 0
+
+
+def test_refresh_checks_conversation_member_integrity_and_ignores_attachment_bytes(tmp_path):
+    archive = tmp_path / "source.zip"
+    db_path = tmp_path / "index.db"
+    with ZipFile(archive, "w") as zipped:
+        zipped.writestr("export/conversations.json", '[{"id":"payload_marker"}]')
+        zipped.writestr("attachment.txt", "attachment_marker")
+    original = archive.read_bytes()
+    archive.write_bytes(original.replace(b"payload_marker", b"payload_broken"))
+    with pytest.raises(importer.InvalidArchiveError, match="CRC"):
+        importer.refresh_archive(archive, db_path)
+    assert not db_path.exists()
+
+    archive.write_bytes(original.replace(b"attachment_marker", b"attachment_broken"))
+    assert importer.refresh_archive(archive, db_path).delta.conversations_added == 1
+
+    archive.write_bytes(b"not a ZIP")
+    with pytest.raises(importer.InvalidArchiveError, match="Cannot read archive export"):
+        importer.refresh_archive(archive, db_path)
+
+
+def test_refresh_rejects_conflicting_duplicate_message_nodes(tmp_path):
+    source = tmp_path / "conversations.json"
+    source.write_text('''[{"id":"chat","mapping":{
+        "same":{"message":{"content":{"parts":["first"]}}},
+        "same":{"message":{"content":{"parts":["second"]}}}
+    }}]''', encoding="utf-8")
+    with pytest.raises(importer.InvalidJSONError, match="Conflicting duplicate JSON key"):
+        importer.refresh_archive(tmp_path, tmp_path / "index.db")
 
 
 class TestImporterValidation:

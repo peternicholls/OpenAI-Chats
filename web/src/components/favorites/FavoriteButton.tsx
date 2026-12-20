@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Star } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useToggleFavorite } from "@/hooks/useFavorites";
@@ -36,10 +37,11 @@ export function FavoriteButton({
         setOptimisticFavorite(newState);
 
         try {
-            await toggleFavorite(conversationId);
-            onToggle?.(newState);
-            setOptimisticFavorite(null);
+            const result = await toggleFavorite(conversationId);
+            onToggle?.(result.is_favorite);
         } catch {
+            toast.error("Failed to update favorite");
+        } finally {
             setOptimisticFavorite(null);
         }
     };

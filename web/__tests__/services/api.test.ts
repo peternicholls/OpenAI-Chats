@@ -1,5 +1,16 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+vi.mock('@/lib/timezone', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/timezone')>('@/lib/timezone')
+    return {
+        ...actual,
+        getViewerTimezone: vi.fn(() => 'Europe/London'),
+    }
+})
+
+import { http, HttpResponse } from 'msw'
 import { api } from '@/services/api'
+import { server } from '../mocks/server'
 
 describe('API Client', () => {
     describe('listConversations', () => {
@@ -11,6 +22,20 @@ describe('API Client', () => {
             expect(result).toHaveProperty('limit')
             expect(result).toHaveProperty('offset')
             expect(Array.isArray(result.items)).toBe(true)
+        })
+
+        it.each([
+            [422, { detail: [{ loc: ['query', 'limit'], msg: 'Limit must be at most 100' }] },
+                'limit: Limit must be at most 100'],
+            [429, { detail: 'Try again later' }, 'Try again later'],
+            [500, { detail: [], message: 'Server error' }, 'Server error'],
+            [502, null, 'API error: 502'],
+        ])('formats HTTP %i error details', async (status, body, message) => {
+            server.use(http.get('http://localhost:8000/api/conversations', () =>
+                HttpResponse.json(body, { status })
+            ))
+
+            await expect(api.listConversations()).rejects.toThrow(message)
         })
 
         it('should respect limit parameter', async () => {
@@ -73,6 +98,58 @@ describe('API Client', () => {
             if (result.items.length > 0) {
                 expect(result.items[0]).toHaveProperty('preview')
             }
+        })
+
+        it('should map date sort fields into the search request body', async () => {
+            server.use(
+                http.post('http://localhost:8000/api/search', async ({ request }) => {
+                    const body = await request.json() as Record<string, unknown>
+                    expect(body.sort_by).toBe('updated_date')
+                    expect(body.order).toBe('asc')
+
+                    return HttpResponse.json({
+                        total: 0,
+                        offset: 0,
+                        limit: 20,
+                        items: [],
+                    })
+                })
+            )
+
+            const result = await api.search({
+                query: 'hello',
+                sortBy: 'updated_date',
+                order: 'asc',
+            })
+
+            expect(result.items).toEqual([])
+        })
+    })
+
+    describe('date browsing', () => {
+        it('should propagate the viewer timezone for calendar requests', async () => {
+            const result = await api.getConversationCalendar({
+                periodUnit: 'month',
+                periodStart: '2026-05-01',
+                rangeStart: '2026-05-01',
+                rangeEnd: '2026-05-31',
+            })
+
+            expect(result.timezone).toBe('Europe/London')
+            expect(result.range_start).toBe('2026-05-01')
+            expect(result.range_end).toBe('2026-05-31')
+        })
+
+        it('should request day results with timezone and pagination mapping', async () => {
+            const result = await api.getConversationsByDate({
+                date: '2026-05-14',
+                limit: 1,
+                offset: 0,
+            })
+
+            expect(result.selected_date).toBe('2026-05-14')
+            expect(result.timezone).toBe('Europe/London')
+            expect(result.limit).toBe(1)
         })
     })
 

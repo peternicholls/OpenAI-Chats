@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useCallback } from "react";
+import { useRef, useCallback, useEffect } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ConversationCard } from "./ConversationCard";
 import type { Conversation } from "@/types";
@@ -10,6 +10,7 @@ interface VirtualizedConversationListProps {
     selectable?: boolean;
     selectedIds?: Set<string>;
     onSelectChange?: (id: string, selected: boolean) => void;
+    loadMore?: () => void;
     estimatedItemHeight?: number;
 }
 
@@ -23,6 +24,7 @@ export function VirtualizedConversationList({
     selectable = false,
     selectedIds = new Set(),
     onSelectChange,
+    loadMore,
     estimatedItemHeight = 100,
 }: VirtualizedConversationListProps) {
     const parentRef = useRef<HTMLDivElement>(null);
@@ -30,15 +32,25 @@ export function VirtualizedConversationList({
     const virtualizer = useVirtualizer({
         count: conversations.length,
         getScrollElement: () => parentRef.current,
+        getItemKey: (index) => conversations[index].id,
         estimateSize: useCallback(() => estimatedItemHeight, [estimatedItemHeight]),
         overscan: 5, // Render 5 extra items above/below viewport for smooth scrolling
     });
 
     const items = virtualizer.getVirtualItems();
+    const lastVisibleIndex = items.at(-1)?.index ?? -1;
+
+    useEffect(() => {
+        if (lastVisibleIndex >= 0 && lastVisibleIndex >= conversations.length - 5) {
+            loadMore?.();
+        }
+    }, [conversations.length, lastVisibleIndex, loadMore]);
 
     return (
         <div
             ref={parentRef}
+            role="region"
+            aria-label="All conversations"
             className="h-[calc(100vh-200px)] overflow-auto"
             style={{
                 contain: "strict", // Performance optimization for layout containment

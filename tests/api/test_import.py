@@ -12,6 +12,17 @@ class TestImport:
     """Tests for POST /api/import endpoint."""
 
     @pytest.mark.asyncio
+    async def test_pending_import_declines_another_upload(
+        self, client, sample_archive_zip, monkeypatch
+    ):
+        from api.services import archive_service
+
+        monkeypatch.setattr(archive_service, "_import_progress", {"status": "pending"})
+        files = {"file": ("archive.zip", sample_archive_zip.read_bytes(), "application/zip")}
+        response = await client.post("/api/import", files=files)
+        assert response.status_code == 409
+
+    @pytest.mark.asyncio
     async def test_import_accepts_zip_file(self, client, sample_archive_zip):
         """Test that import endpoint accepts ZIP files."""
         with open(sample_archive_zip, "rb") as f:
