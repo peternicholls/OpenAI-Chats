@@ -29,7 +29,7 @@ As a user with many conversations, I want to browse chats by day in a separate c
 
 1. **Given** the archive contains conversations across multiple dates, **When** the user opens date browsing, **Then** the interface shows a calendar-style view with days that have conversations visibly distinguishable from days that do not based on each conversation's initiated date
 2. **Given** a day contains one or more conversations, **When** the user selects that day, **Then** the system shows the conversations from that day with enough summary information to choose one to open
-3. **Given** a day contains no conversations, **When** the user selects that day, **Then** the system clearly indicates that no conversations are available for that date
+3. **Given** a day contains no conversations, **When** the user views the calendar, **Then** the day is not selectable in normal day mode; it remains available as a range boundary in range mode
 4. **Given** the user is in the broader search experience, **When** they switch to date browsing, **Then** the system opens a separate date-browsing mode without requiring a keyword query
 5. **Given** some conversations have no usable initiated date, **When** the user opens date browsing, **Then** those conversations are available in a separate unknown-date group rather than being placed on a calendar day
 
@@ -90,7 +90,7 @@ As a user exploring around a remembered timeframe, I want to move quickly across
 - What happens when a conversation spans midnight or is updated on a different day than it started? → Place it on the calendar by its initiated date using the viewer's local timezone, and allow updated date to affect ordering only outside date mode
 - What happens when initiated date and last updated date would produce different sort orders? → Preserve the user-selected date sort rule and label it clearly
 - How does the system handle archives with very dense activity on many consecutive days? → Keep the calendar readable while still allowing access to each day’s conversations
-- What happens when the user’s selected date range is invalid or reversed? → Show clear validation and prevent ambiguous results; a missing start or end bound is allowed and treated as unbounded
+- What happens when the user’s selected date range is invalid or reversed? → Reorder calendar-picked endpoints; show validation for reversed typed bounds and reject invalid API ranges. A missing bound is unbounded
 - How are date-range endpoints interpreted? → Both supplied local calendar dates are inclusive and use the viewer's IANA timezone
 - How does the system handle conversations with missing or incomplete date metadata? → Keep them out of dated calendar cells and show them in a separate unknown-date group to avoid misleading placement
 
@@ -145,3 +145,61 @@ As a user exploring around a remembered timeframe, I want to move quickly across
 - Users interpret calendar dates and recent activity relative to their own local timezone
 - Some conversations may lack enough initiated-date metadata for accurate calendar placement
 - Users may remember an approximate timeframe more often than an exact title or phrase
+
+## Design Refinements — 2026-12-20
+
+These requirements refine the existing date-browsing experience and extend the same grouped list presentation to the conversation sidebar. Earlier requirements continue to apply where consistent. The decisions below supersede automatic initial day selection and any requirement to clear a selected day when changing the visible month.
+
+### User Story 5 — Browse compact dated groups (P1)
+
+As a reader, I can scan a compact list beside a fast calendar, collapse individual days, and open a chat with a clear route back to my browsing context.
+
+**Acceptance scenarios**
+
+1. Given the date page opens without saved state, the calendar shows the current local month with no selected day and the right column says “Select a date with conversations”.
+2. Given a populated day is selected, the right column identifies the date and shows compact, unboxed chat rows, latest started first. Each row shows the title and existing time metadata on its first two lines and one truncated generated preview on the third line when available. Without a generated preview the third line is omitted.
+3. Given a range is applied, the heading identifies the range and all matching chats appear in collapsible day groups, newest day first and latest started first within each day. Clicking a populated day replaces the range with that day. Unknown dates remain accessible through the link beneath the calendar.
+4. Given a chat is opened from any list, its title remains left aligned and a slender destination-labelled return button appears below it. Returning restores that source’s state and position. A direct link defaults to “Conversations”.
+
+### User Story 6 — Navigate the compact calendar (P1)
+
+As a reader, I can jump quickly across months and years and select either a day or an inclusive range.
+
+**Acceptance scenarios**
+
+1. Previous and next icon buttons, separate month and year dropdowns and a Today button navigate the calendar. Today moves to the current month without changing the selected day or range.
+2. Dates are unboxed and compact. Only populated dates show a small count badge beneath the date. Five subtle shades extending the existing accent palette indicate relative activity. Selection and ranges have distinct highlighting. Colour is supplementary to the visible count and selection semantics.
+3. Normal day selection is limited to populated dates. In explicit Select range mode, two dates including empty days can be selected across months or years. The range applies immediately after the second selection and reversed endpoints are reordered.
+4. From and To fields support inclusive optional bounds and Apply. Clear range removes the range. The calendar remains visible and highlights the range. Browsing a different month preserves the selection and right-column heading.
+5. URL state preserves the visible month and selection or range on refresh. On narrow screens the layout stacks and the calendar can be collapsed.
+
+### User Story 7 — Scan sidebar activity (P2)
+
+As a reader, I can scan recently updated conversations in the sidebar using the same compact grouped presentation.
+
+**Acceptance scenarios**
+
+1. Sidebar groups use last updated local date. Browse by date uses started local date. Rows show the grouping time and an optional one-line generated preview.
+2. Both lists start with groups expanded. Clicking anywhere on a day heading toggles it, with a subtle chevron and count. Each group’s state is retained during navigation within the view.
+3. Group headings use Today, Yesterday, weekday names for the preceding seven days, then full dates. The active sidebar chat has a subtle accent background.
+4. The layout remains usable at narrow widths and supports keyboard interaction and visible focus.
+
+### Deferred scope
+
+Generated-preview creation, storage, refresh, cost and backend integration mechanics require a separate design decision. This cycle specifies presentation only. Existing excerpts must not be presented as generated previews.
+
+### Refinement functional requirements
+
+- **FR-019**: Open the current local month without a selection unless restoring saved URL state. Show the selection instruction until a day, range or unknown group is chosen.
+- **FR-020**: Show unboxed dates and count badges only for populated days, with five subtle shades of the existing accent palette indicating activity. Provide non-colour selection cues.
+- **FR-021**: Provide previous/next icon buttons, separate month and year dropdowns and Today. Navigation changes the visible month while preserving the active selection and results.
+- **FR-022**: Allow populated days in normal mode. In explicit range mode accept two boundaries across months or years, including empty days, and reorder them on completion. Apply calendar ranges immediately.
+- **FR-023**: Apply inclusive typed bounds using Apply, allowing either bound to be omitted. Reject reversed typed bounds with a clear error. Clear range removes the range; selecting a populated day replaces it.
+- **FR-024**: Show the selected date or range above the right-column results. Group range results by local started date, newest first, and order chats within each day by started time descending with stable ties.
+- **FR-025**: Show unboxed title and time rows with one truncated generated-preview line only when a generated value is available. Never substitute an excerpt for a generated preview.
+- **FR-026**: Provide an Unknown date link and count beneath the calendar, independent of the active range.
+- **FR-027**: Start day groups expanded in both views. Clicking the heading toggles expansion with an accessible chevron and count. Retain each group's state during navigation within the view.
+- **FR-028**: Group sidebar conversations by last updated local date, newest first, and show the grouping time. Put missing or invalid updated timestamps in a final Unknown date group without inferring a date. Highlight the active chat subtly.
+- **FR-029**: Use Today, Yesterday, weekday names for days two through seven days ago, and full dates for older days. Apply the same labels in both views.
+- **FR-030**: Keep the chat title left aligned and place a slender destination-labelled return button below it. Restore the originating URL, filters, loaded position, expanded groups and scroll position. Direct links return to Conversations. Accept only safe internal destinations.
+- **FR-031**: Preserve visible month and selection or range in the URL on refresh. Stack the calendar and results on narrow screens with a collapsible calendar and keyboard-accessible controls.

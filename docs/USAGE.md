@@ -11,6 +11,7 @@ Comprehensive reference for all commands, options, and features.
   - [view](#view)
   - [export](#export)
   - [list](#list)
+  - [browse-date](#browse-date)
   - [embed](#embed)
 - [Exit Codes](#exit-codes)
 - [Output Formats](#output-formats)
@@ -165,6 +166,8 @@ chatgpt-archive search QUERY [OPTIONS]
 - `--from DATE`: Filter conversations created after DATE (YYYY-MM-DD format)
 - `--to DATE`: Filter conversations created before DATE (YYYY-MM-DD format)
 - `--limit N` / `-l N`: Maximum results to return (default: 20)
+- `--sort FIELD` / `-s FIELD`: Sort keyword matches by `relevance` (default), `initiated_date`, or `updated_date`. Semantic and hybrid search keep relevance ordering.
+- `--order ORDER` / `-o ORDER`: Direction for date sorting (`asc` or `desc`; default: `desc`).
 - `--semantic`: Use semantic/vector search instead of keyword search
 - `--hybrid`: Combine keyword and semantic search for best results
 - `--json`: Output in JSON format
@@ -416,7 +419,7 @@ chatgpt-archive list [OPTIONS]
 ```
 
 **Options**:
-- `--sort FIELD` / `-s FIELD`: Sort by field (`date`, `title`, `messages`) (default: `date`)
+- `--sort FIELD` / `-s FIELD`: Sort by `initiated_date`, `updated_date`, `title`, or `messages`. The default `date` is an alias for `initiated_date`.
 - `--order ORDER` / `-o ORDER`: Sort order (`asc`, `desc`) (default: `desc`)
 - `--limit N` / `-l N`: Maximum results to return (default: 50)
 - `--offset N`: Skip first N results for pagination (default: 0)
@@ -488,6 +491,35 @@ chatgpt-archive list --limit 10000 --json | jq -r '.conversations[].id'
 - `ls` → `list`
 - `find` → `search`
 - `show` → `view`
+
+---
+
+### `browse-date`
+
+Browse conversations by their initiated date without a keyword. Use `--timezone` with an IANA name for local day boundaries; the default is UTC. Use `--period week` for seven days starting on `DATE`, or `--period month` for the remaining days of that month starting on `DATE`. To see the full month, start on the first day.
+
+```bash
+chatgpt-archive browse-date 2023-11-14 --timezone America/Los_Angeles
+chatgpt-archive browse-date 2023-11-01 --period month
+chatgpt-archive browse-date 2026-05-01 --period month --from 2026-05-02 --to 2026-05-08
+chatgpt-archive --json browse-date --unknown --limit 20 --offset 20
+chatgpt-archive list --sort updated_date
+chatgpt-archive search "python" --sort initiated_date --order asc
+```
+
+Use `--from DATE`, `--to DATE`, or both on a day or period request. Both bounds include the entire local day. `--unknown` is independent of ranges. Day and unknown-date results support `--limit` (1–100, default 20) and `--offset` (default 0). Day results sort newest initiated first, then newest updated; unknown-date results sort newest updated first, with missing update dates last. Ties use the public conversation ID in ascending order. JSON pages contain `items`, `total`, `limit`, and `offset`.
+
+In the web app, use **Browse by Date** for week/month navigation and **Sort by → Initiated date / Last updated date** in the conversation list or Search. The web Search supports both date sorts in keyword, semantic, and hybrid modes; the CLI `search` date-sort flags apply to keyword search.
+
+Verified smoke commands against a temporary fixture database (`CHATGPT_ARCHIVE_DB`):
+
+```bash
+chatgpt-archive browse-date 2026-05-01 --period month --timezone America/Los_Angeles --from 2026-05-02 --to 2026-05-08
+chatgpt-archive browse-date 2026-05-02 --timezone America/Los_Angeles --limit 1
+chatgpt-archive --json browse-date --unknown --limit 1
+chatgpt-archive list --sort updated_date --limit 1
+chatgpt-archive search Python --sort initiated_date --order asc
+```
 
 ---
 

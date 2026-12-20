@@ -37,6 +37,8 @@ Represents the currently visible window in the separate date-browsing mode.
 | `period_unit` | enum(`month`, `week`) | Controls adjacent navigation granularity |
 | `period_start` | date | Inclusive local date |
 | `period_end` | date | Inclusive local date |
+| `previous_period_start` | date \| null | Anchor for the adjacent earlier period |
+| `next_period_start` | date \| null | Anchor for the adjacent later period |
 | `timezone` | string | Viewer-local IANA timezone |
 | `range_start` | date \| null | Optional inclusive local-date lower bound; null means unbounded |
 | `range_end` | date \| null | Optional inclusive local-date upper bound; null means unbounded |
@@ -124,15 +126,18 @@ Represents the active ordering basis in non-date search modes.
 
 ### DateBrowseState
 
-| From | Event | To |
-|------|-------|----|
-| `idle` | User switches into date mode | `period_loaded` |
-| `period_loaded` | User selects a calendar day | `day_selected` |
-| `period_loaded` | User opens unknown-date group | `unknown_group_selected` |
-| `day_selected` | User changes range and selected day remains in range | `day_selected` with updated filters |
-| `day_selected` | User changes range and selected day falls outside it | `period_loaded` with updated filters and cleared selection |
-| `day_selected` | User navigates adjacent period | `period_loaded` for next/previous period |
-| `unknown_group_selected` | User returns to dated calendar | `period_loaded` |
+| Event | Result |
+|---|---|
+| Open without saved state | Current local month, no selection |
+| Select populated day | Replace range or unknown selection with that day |
+| Navigate month or Today | Change visible month only, retain selection and results |
+| Apply typed range | Validate bounds, replace day selection with range |
+| Complete calendar range | Normalize endpoints and apply immediately |
+| Clear range | Clear range and show selection instruction |
+| Open unknown group | Show unknown-date results independently of range |
+| Return from conversation | Restore source URL, loaded pages, expansion and scroll anchor |
+
+Visible month, selection and range are independent state. A partially picked range is a draft and does not change the displayed results. Sidebar unknown updated timestamps belong to a final Unknown date group. Group keys use local ISO dates or an explicit unknown key.
 
 ## API Payload Notes
 
@@ -140,3 +145,24 @@ Represents the active ordering basis in non-date search modes.
 - Calendar responses should avoid embedding full transcript content; they only need counts, dates, and paginated summaries.
 - Date-range bounds are inclusive local calendar dates. A missing bound is unbounded.
 - The unknown-date group should be a first-class API response rather than a special-case empty date, and remains unaffected by date-range filtering.
+
+## Refinement presentation state
+
+| State | Meaning |
+|-------|---------|
+| Visible month | Calendar navigation anchor, independent of selection |
+| Selection | None, a local day, an inclusive range, or unknown date |
+| Range draft | First boundary while explicit range selection is active |
+| Group expansion | Per-local-date state retained during view navigation |
+| Return context | Validated internal source, its URL and view position |
+| Generated preview | Optional display value, unavailable until a separate backend design supplies it |
+
+Sidebar groups use updated local dates. Date-browse groups use initiated local dates. No new persisted entity is planned.
+
+### DateRangeResponse
+
+The planned read model contains timezone, total, offset, limit and items. Items have valid initiated timestamps and are sorted by started time descending with a stable public ID tie breaker. Bounds are inclusive local dates converted to half-open timestamp intervals. Unknown dates remain separate.
+
+### Navigation state
+
+Store loaded page offsets, expanded group keys and the scroll anchor per source view in session-scoped state. The URL holds shareable date and search parameters. Restore only validated internal destinations and fall back to Conversations for direct links.

@@ -51,7 +51,21 @@
 ## Decision 7: Preserve CLI-first parity through shared query primitives and CLI-facing sort/date options
 
 - **Decision**: The same shared query logic that powers the web calendar should also back CLI/library access to initiated-date filtering, updated-date ordering, and grouped date summaries.
-- **Rationale**: The constitution requires CLI-first capability. Even though the calendar visualization is web-specific, the underlying browse-by-date operations must remain accessible from the non-GUI surfaces.
+- **Rationale**: The existing CLI provides access to shared date operations. Even though the calendar visualization is web-specific, the underlying browse-by-date operations must remain accessible from the non-GUI surfaces.
 - **Alternatives considered**:
-  - Treat date browsing as a UI-only exception: rejected because it would violate the project constitution.
+  - Treat date browsing as a UI-only implementation: rejected to avoid duplicating shared date rules.
   - Build a second, CLI-only implementation path: rejected because it duplicates the date semantics and increases maintenance cost.
+
+## Design refinement decisions — 2026-12-20
+
+- Keep calendar and results side by side when space permits. Stack with a collapsible calendar on mobile.
+- Separate calendar navigation from selection so a reader can inspect other months while retaining the current results.
+- Use five subtle accent shades for activity, with counts as the explicit information. No legend or fixed user-facing scale is required.
+- Use started date for date browsing and updated date for the sidebar. Keep the timestamps visible consistent with each grouping.
+- Use heading buttons with expanded state for accessible collapse. Keep state during navigation within the view.
+- Return links should accept only valid internal destinations and restore source context. Direct links fall back to Conversations.
+- Preview generation is deferred. Omit the third line until an actual generated preview is available.
+
+### Refinement decisions
+
+Use session-scoped view state for return navigation and URL parameters for shareable filters. Group missing updated timestamps separately, without inventing a timestamp. Calendar endpoints normalize order while typed bounds validate and API requests reject reversed bounds. The additive range endpoint supports open bounds and stable pagination. Preview generation remains deferred.

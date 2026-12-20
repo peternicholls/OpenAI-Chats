@@ -18,6 +18,7 @@ For source preservation, branch inspection and reviewed backfills, see the
 
 - Import ChatGPT export archives into a fast local SQLite database
 - Browse conversations in a browser with sorting, pagination, and virtualized large-list views
+- Use **Browse by Date** to find chats without a keyword. Explore months or weeks, apply inclusive local-date bounds, or open the separate **Unknown date** group.
 - Read individual transcripts with a dedicated conversation view
 - Search with keyword, semantic, or hybrid search modes
 - Organize conversations with tags and favorites
@@ -112,6 +113,8 @@ Basic examples:
 ```bash
 chatgpt-archive import /path/to/chatgpt-export/
 chatgpt-archive search "machine learning"
+chatgpt-archive browse-date 2026-05-01 --period month --timezone Europe/London
+chatgpt-archive list --sort updated_date
 chatgpt-archive view <conversation-id>
 chatgpt-archive export <conversation-id> -f md -o conversation.md
 ```
@@ -134,6 +137,8 @@ attachments may not match ignore rules.
 - **Keyword search**: SQLite FTS-based text search
 - **Semantic search**: embedding-backed meaning search with the provider selected under **Settings → Embeddings**
 - **Hybrid search**: combines keyword and semantic results
+
+In the web conversation list and Search, choose **Initiated date** or **Last updated date** without changing modes. Calendar placement always uses the initiated date.
 
 Semantic search is optional and requires an OpenAI API key.
 

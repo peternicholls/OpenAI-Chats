@@ -17,22 +17,22 @@ Add a separate date-browsing mode to the existing web archive experience, backed
 **Project Type**: web application with shared Python library + API + Next.js frontend  
 **Performance Goals**: Date-period and day-detail queries under 500ms for typical local archives; adjacent-period navigation updates under 2s; preserve existing search responsiveness  
 **Constraints**: Archive remains source of truth, SQLite stays single-file, underlying date access must remain available to CLI/library surfaces, initiated date is canonical for calendar placement, day boundaries use viewer local timezone, unknown dates must not be inferred  
-**Scale/Scope**: Single-user local archives with thousands of conversations, month/week calendar periods, paginated day-detail and unknown-date result sets
+**Scale/Scope**: Single-user local archives with thousands of conversations, month/week periods and paginated day, range and unknown-date results
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-| Principle | Requirement | Status | Notes |
-|-----------|-------------|--------|-------|
-| I. Data-First | Archive remains canonical, DB is derived | ✅ PASS | Uses existing `create_time`/`update_time`; no archive mutation or inferred source data |
-| II. CLI-First | Core capability accessible outside GUI | ✅ PASS | Date grouping and date-sort primitives will live in shared Python query logic and remain available to CLI/library flows even though the calendar presentation is web-only |
-| III. Fast Search & Retrieval | Preserve fast local retrieval | ✅ PASS | Reuses indexed conversation timestamps and paginated queries; no query-time reindexing |
-| IV. Format-Agnostic Export | Do not break export surfaces | ✅ PASS | Feature is read-only and does not alter export contracts or stored conversation payloads |
-| V. Simplicity & Composability | Prefer existing stack and minimal complexity | ✅ PASS | Reuses current FastAPI, Next.js, React Query, and `react-day-picker`; no new datastore or service |
-| Data Integrity | Preserve IDs and avoid misleading data placement | ✅ PASS | Unknown initiated dates are isolated in an explicit unknown-date group rather than guessed |
+| Principle | Status | Evidence and delivery condition |
+|---|---|---|
+| I. Source-of-Truth Boundaries | Planned pass | Existing archive timestamps and shared queries remain authoritative. Preserve public and internal ID boundaries. |
+| II. Thin Adapters, Shared Core | Planned pass | Range filtering and ordering live in core; API shapes responses and web uses the shared client. |
+| III. Test-Driven Delivery | Planned pass | Observe focused failing tests before each behavior change, then implement and refactor. |
+| IV. Clean Code, Small Surfaces, Pragmatic Simplicity | Planned pass | Reuse existing components and tokens. Add only the range read contract needed for paginated ranges. |
+| V. End-to-End Validation Before Completion | Planned pass | Run focused tests, TypeScript before rebuild, and local browser checks after rebuild. Validate Docker paths if cross-service or deployment behavior changes. |
 
-**Gate Result**: ✅ ALL PASS - Proceed to Phase 0 and Phase 1 design
+
+**Gate Result**: Conditional planning pass — implementation validation remains required
 
 ## Project Structure
 
@@ -105,16 +105,16 @@ web/
 
 ## Post-Design Constitution Check
 
-| Principle | Requirement | Status | Notes |
-|-----------|-------------|--------|-------|
-| I. Data-First | Archive remains canonical, DB is derived | ✅ PASS | Design uses existing conversation timestamps and derived calendar buckets only |
-| II. CLI-First | Core capability accessible outside GUI | ✅ PASS | Shared query layer can back CLI list/search enhancements without duplicating web logic |
-| III. Fast Search & Retrieval | Preserve fast local retrieval | ✅ PASS | Calendar summaries use timestamp-bounded SQL queries and paginated detail endpoints |
-| IV. Format-Agnostic Export | Do not break export surfaces | ✅ PASS | Contracts are additive and read-only |
-| V. Simplicity & Composability | Prefer existing stack and minimal complexity | ✅ PASS | No new infra, no new persistence model, no new frontend state framework |
-| Data Integrity | Preserve IDs and avoid misleading data placement | ✅ PASS | Unknown-date group and explicit timezone semantics prevent silent data distortion |
+| Principle | Status | Evidence and delivery condition |
+|---|---|---|
+| I. Source-of-Truth Boundaries | Planned pass | Existing archive timestamps and shared queries remain authoritative. Preserve public and internal ID boundaries. |
+| II. Thin Adapters, Shared Core | Planned pass | Range filtering and ordering live in core; API shapes responses and web uses the shared client. |
+| III. Test-Driven Delivery | Planned pass | Observe focused failing tests before each behavior change, then implement and refactor. |
+| IV. Clean Code, Small Surfaces, Pragmatic Simplicity | Planned pass | Reuse existing components and tokens. Add only the range read contract needed for paginated ranges. |
+| V. End-to-End Validation Before Completion | Planned pass | Run focused tests, TypeScript before rebuild, and local browser checks after rebuild. Validate Docker paths if cross-service or deployment behavior changes. |
 
-**Post-Design Gate Result**: ✅ ALL PASS - Ready for `/speckit.tasks`
+
+**Post-Design Gate Result**: Conditional planning pass — validate the delivery conditions during implementation
 
 ## Complexity Tracking
 
@@ -126,3 +126,47 @@ web/
 | Date grouping | Server-side bucketing with timezone input | Keeps grouping consistent across web and CLI/API consumers |
 | Missing dates | Explicit unknown-date group | Avoids misleading inferred placement |
 | Sort expansion | Extend existing list/search endpoints | Minimizes API surface churn while meeting the new behavior |
+
+## Design refinement plan — 2026-12-20
+
+This refinement extends feature 010 on the existing branch. Earlier implementation tasks and their recorded status remain historical. The new tasks are unimplemented planning work.
+
+### Smallest increments
+
+1. Update the date page state and calendar controls, preserving URL state and separation of visible month from selected day or range.
+2. Render compact grouped results with collapsible headings, then reuse the presentation in the sidebar with its last-updated grouping.
+3. Add source-aware conversation return navigation and restore the source URL, filters, expanded groups and scroll position.
+
+### Layer boundaries
+
+- Extend web/src/app/date/page.tsx and web/src/components/search/DateBrowseCalendar.tsx, DateBrowsePeriodNav.tsx, DateBrowseRangeFilter.tsx and DateBrowseResults.tsx for navigation, range selection and grouped results.
+- Extend web/src/components/layout/SidebarConversationList.tsx for updated-date grouping and compact rows. Share small presentation components with date results where useful.
+- Update web/src/app/conversation/[id]/page.tsx and source links for a validated internal return destination and slender labelled button below the title.
+- Use web/src/hooks/useDateBrowse.ts, useConversations.ts, web/src/services/api.ts and web/src/types/index.ts through existing contracts. Check existing pagination before grouping across page boundaries. Preserve API ownership of date filtering and timezone semantics.
+- Generated preview display is conditional on a future explicitly generated value. Do not introduce generation jobs, persistence, model calls or API fields in this cycle. Existing preview excerpts are not generated summaries.
+
+### Interaction and state
+
+Keep the visible calendar month independent of selected day or range. A normal populated-day click replaces a range. Explicit range mode accepts empty boundaries and normalizes reversed endpoints. Typed open bounds remain supported. Today changes the visible month only. The unknown-date link opens the separate group.
+
+Use local calendar dates for headings and grouping, including daylight-saving boundaries. Keep unknown timestamps in an Unknown date group. Deduplicate and merge day groups across loaded pages; a group count must not claim to represent all results unless supplied by the data source. Preserve keyboard access and distinguish selection without relying on colour alone.
+
+### Validation
+
+Write failing Vitest tests before each behavior change and add Playwright coverage for date selection, range navigation, collapse state, sidebar grouping and return navigation. Run TypeScript checks before rebuilding. Verify the UI locally at desktop and mobile widths. Run relevant API or core tests if query contracts change.
+
+### Constitution review
+
+Principles I and II remain satisfied through shared read models and thin adapters. Principle III requires test-first implementation. Principle IV favors existing components and palette. Principle V requires local browser validation after runtime changes. No new infrastructure or storage is planned. Recheck if preview data contracts or server grouping prove necessary.
+
+### Range result data
+
+The planned additive `GET /api/conversations/by-range` contract returns paginated dated summaries in stable descending started-time order. This supports open-ended ranges without fetching each calendar day separately. Group loaded pages by viewer-local day and merge a day across page boundaries. Unknown dates remain separate. The contract is a planning artifact and the endpoint is not implemented by this cycle.
+
+### Restoration and pagination
+
+Keep the source URL and a validated source label with each conversation link. Allow only known same-origin application routes, reject protocol-relative and external URLs, and use Conversations as the fallback. Keep per-view expansion, loaded page offsets and scroll position in session-scoped navigation state. Restore loaded pages before restoring the scroll anchor after rendering. Handle missing cached state by restoring the URL and loading the first page. Browser Back must continue to work.
+
+For sidebar grouping request updated-date descending order before pagination. Keep missing timestamps last and group them as Unknown date. Merge adjacent groups across page boundaries and retain stable IDs. Apply the same rule to range pages. Counts must describe loaded items unless a total is supplied. Avoid fetching the whole archive for sidebar groups.
+
+The planned preview is a presentation input only. No generated field is available in the current contract. Test conditional rendering with a fixture and omit the line in production until a separately designed source exists.

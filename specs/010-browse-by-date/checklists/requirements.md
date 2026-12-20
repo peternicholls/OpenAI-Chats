@@ -41,3 +41,12 @@
 
 - No clarification markers were needed; the request was specific enough to define a first-pass feature boundary
 - Ready for `/speckit.plan` phase
+
+## Design refinement review — 2026-12-20
+
+- [x] Initial calendar, selection and range precedence are specified.
+- [x] Compact rows and conditional generated preview display are specified.
+- [x] Group ordering, headings, collapse and sidebar date basis are specified.
+- [x] Context-aware return navigation and direct-link fallback are specified.
+- [x] Responsive behavior and keyboard validation are planned.
+- [x] Preview generation mechanics are explicitly deferred.

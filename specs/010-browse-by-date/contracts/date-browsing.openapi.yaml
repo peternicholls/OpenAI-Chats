@@ -47,6 +47,18 @@ paths:
             type: string
             format: date
           description: Inclusive upper bound in the supplied viewer timezone; omit for an unbounded upper range.
+        - in: query
+          name: direction
+          schema:
+            type: string
+            enum: [ previous, next ]
+          description: Shift one visible period relative to period_start. Omit to use period_start directly.
+        - in: query
+          name: selected_date
+          schema:
+            type: string
+            format: date
+          description: Mark this day as selected only when it is visible and within the active range.
       responses:
         "200":
           description: Calendar period summary
@@ -111,6 +123,49 @@ paths:
                 $ref: "#/components/schemas/DateBrowseResponse"
         "400":
           description: Invalid date or timezone
+  /api/conversations/by-range:
+    get:
+      summary: Get paginated conversations initiated in an inclusive local-date range
+      operationId: getConversationsByRange
+      tags: [ Conversations ]
+      parameters:
+        - in: query
+          name: timezone
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: range_start
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: range_end
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Dated conversations ordered by started time descending with a stable ID tie breaker. Each omitted bound is unbounded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DateRangeResponse"
+        "400":
+          description: Invalid range or timezone
   /api/conversations/by-date/unknown:
     get:
       summary: Get paginated conversations with no usable initiated date
@@ -281,6 +336,12 @@ components:
         unknown_date_count:
           type: integer
           description: Total unknown-date conversations, unaffected by the active date range.
+        previous_period_start:
+          type: [ string, "null" ]
+          format: date
+        next_period_start:
+          type: [ string, "null" ]
+          format: date
     DateBrowseResponse:
       type: object
       required: [ selected_date, timezone, total, offset, limit, items ]
@@ -288,6 +349,22 @@ components:
         selected_date:
           type: string
           format: date
+        timezone:
+          type: string
+        total:
+          type: integer
+        offset:
+          type: integer
+        limit:
+          type: integer
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationSummary"
+    DateRangeResponse:
+      type: object
+      required: [ timezone, total, offset, limit, items ]
+      properties:
         timezone:
           type: string
         total:

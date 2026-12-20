@@ -50,11 +50,11 @@
 - [x] T008 [P] Capture the viewer's IANA timezone in the web client and centralize date-browsing request mapping in web/src/lib/timezone.ts and web/src/services/api.ts
 - [x] T009 [P] Add date-browsing API client methods and date-sort request mapping in web/src/services/api.ts
 - [x] T010 Add update-time sort index coverage for date browsing in chatgpt_archive/db.py
-- [ ] T011a Add failing shared-library tests for timezone bucketing, updated-date ordering, unknown-date grouping, and deterministic pagination in tests/unit/test_search.py and tests/test_cli.py
+- [x] T011a Add failing shared-library tests for timezone bucketing, updated-date ordering, unknown-date grouping, and deterministic pagination in tests/unit/test_search.py and tests/test_cli.py
 - [x] T011 Implement timezone-aware initiated-date bucketing, updated-date sorting, and unknown-date query helpers in chatgpt_archive/search.py
 - [x] T012 Implement date-browsing service adapters and sort alias handling in api/services/archive_service.py
-- [ ] T013 Add CLI subcommands or flags for date browsing and date-based sorting in chatgpt_archive/cli.py
-- [ ] T014 Implement deterministic ordering and pagination for day-detail and unknown-date result sets in chatgpt_archive/search.py and api/services/archive_service.py
+- [x] T013 Add CLI subcommands or flags for date browsing and date-based sorting in chatgpt_archive/cli.py
+- [x] T014 Implement deterministic ordering and pagination for day-detail and unknown-date result sets in chatgpt_archive/search.py and api/services/archive_service.py
 
 **Checkpoint**: Shared primitives are ready for stories whose direct prerequisites are complete. T011a and T014 gate US2 range-query implementation; T013 remains a feature-wide CLI validation prerequisite.
 
@@ -90,15 +90,15 @@
 
 ### Implementation for User Story 2
 
-- [ ] T021a [US2] Add failing API and integration tests for one-sided and two-sided ranges, inclusive local-date bounds, invalid or reversed ranges, constrained calendar/day results, unaffected unknown-date results, and empty-range behavior in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
-- [ ] T021b [P] [US2] Add failing shared-library range tests for optional bounds, inclusive timezone-aware filtering, empty results, and filtering before pagination in tests/unit/test_search.py
-- [ ] T021 [US2] Reject invalid dates, timezones, and reversed ranges in the calendar and by-date endpoints in api/routers/conversations.py
-- [ ] T022a [P] [US2] Add failing frontend tests for one-sided and two-sided range state, reset behavior, clearing a selected day outside the range, keeping the unknown-date group accessible, and empty-state recovery in new web/__tests__/components/DateBrowseRangeFilter.test.tsx and new web/__tests__/hooks/useDateBrowse.test.ts
-- [ ] T022 [US2] After T011a and T014, extend initiated-date queries with inclusive, timezone-aware range filtering before deterministic pagination in chatgpt_archive/search.py
-- [ ] T023 [US2] Propagate optional range bounds through calendar and day-result service methods in api/services/archive_service.py; keep unknown-date results independent of the range
-- [ ] T024 [P] [US2] Create date-range controls supporting a start bound, end bound, or both in web/src/components/search/DateBrowseRangeFilter.tsx
-- [ ] T025 [US2] Export date range controls in web/src/components/search/index.ts
-- [ ] T026 [US2] Wire range state, reset behavior, clear an out-of-range selected day, and provide explicit empty-state recovery while keeping the unknown-date group accessible in web/src/app/date/page.tsx
+- [X] T021a [US2] Add failing API and integration tests for one-sided and two-sided ranges, inclusive local-date bounds, invalid or reversed ranges, constrained calendar/day results, unaffected unknown-date results, and empty-range behavior in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
+- [X] T021b [P] [US2] Add failing shared-library range tests for optional bounds, inclusive timezone-aware filtering, empty results, and filtering before pagination in tests/unit/test_search.py
+- [X] T021 [US2] Reject invalid dates, timezones, and reversed ranges in the calendar and by-date endpoints in api/routers/conversations.py
+- [X] T022a [P] [US2] Add failing frontend tests for one-sided and two-sided range state, reset behavior, clearing a selected day outside the range, keeping the unknown-date group accessible, and empty-state recovery in new web/__tests__/components/DateBrowseRangeFilter.test.tsx and new web/__tests__/hooks/useDateBrowse.test.ts
+- [X] T022 [US2] After T011a and T014, extend initiated-date queries with inclusive, timezone-aware range filtering before deterministic pagination in chatgpt_archive/search.py
+- [X] T023 [US2] Propagate optional range bounds through calendar and day-result service methods in api/services/archive_service.py; keep unknown-date results independent of the range
+- [X] T024 [P] [US2] Create date-range controls supporting a start bound, end bound, or both in web/src/components/search/DateBrowseRangeFilter.tsx
+- [X] T025 [US2] Export date range controls in web/src/components/search/index.ts
+- [X] T026 [US2] Wire range state, reset behavior, clear an out-of-range selected day, and provide explicit empty-state recovery while keeping the unknown-date group accessible in web/src/app/date/page.tsx
 
 **Checkpoint**: User Stories 1 and 2 should support approximate-timeframe discovery without keyword search
 
@@ -112,16 +112,18 @@
 
 ### Implementation for User Story 3
 
-- [ ] T027a [US3] Add failing API and integration tests for initiated-date and updated-date ordering in api/tests/test_search.py, api/tests/test_conversations.py, tests/integration/test_api_search.py, and tests/integration/test_api_conversations.py
-- [ ] T027 [US3] Accept initiated-date and updated-date ordering in api/routers/search.py
-- [ ] T028 [US3] Accept initiated-date and updated-date ordering in api/routers/conversations.py
-- [ ] T029 [US3] Extend non-date sort execution for initiated-date and updated-date ordering in api/services/archive_service.py
-- [ ] T030a [P] [US3] Add failing hook, service, and page tests for date-sort labels and request propagation in web/__tests__/hooks/useSearch.test.ts, web/__tests__/hooks/useConversations.test.ts, web/__tests__/services/api.test.ts, and new web/__tests__/components/DateSortControls.test.tsx
-- [ ] T030 [P] [US3] Update search hook request state for initiated-date and updated-date ordering in web/src/hooks/useSearch.ts
-- [ ] T031 [P] [US3] Update conversation list hook sort options for initiated-date and updated-date ordering in web/src/hooks/useConversations.ts
-- [ ] T032a [US3] Add failing Playwright coverage for initiated-date and updated-date sorting in web/__tests__/e2e/home.spec.ts and web/__tests__/e2e/search.spec.ts
-- [ ] T032 [US3] Add clearly labeled initiated-date and updated-date sort controls to the conversation list page in web/src/app/page.tsx
-- [ ] T033 [US3] Add clearly labeled initiated-date and updated-date sort controls to the search page in web/src/app/search/page.tsx
+- [X] T027a [US3] Add failing API and integration tests for initiated-date and updated-date ordering in api/tests/test_search.py, api/tests/test_conversations.py, tests/integration/test_api_search.py, and tests/integration/test_api_conversations.py
+- [X] T027 [US3] Accept initiated-date and updated-date ordering in api/routers/search.py
+- [X] T028 [US3] Accept initiated-date and updated-date ordering in api/routers/conversations.py
+- [X] T029 [US3] Extend non-date sort execution for initiated-date and updated-date ordering in api/services/archive_service.py
+- [X] T030a [P] [US3] Add failing hook, service, and page tests for date-sort labels and request propagation in web/__tests__/hooks/useSearch.test.ts, web/__tests__/hooks/useConversations.test.ts, web/__tests__/services/api.test.ts, and new web/__tests__/components/DateSortControls.test.tsx
+- [X] T030 [P] [US3] Update search hook request state for initiated-date and updated-date ordering in web/src/hooks/useSearch.ts
+- [X] T031 [P] [US3] Update conversation list hook sort options for initiated-date and updated-date ordering in web/src/hooks/useConversations.ts
+- [X] T032a [US3] Add failing Playwright coverage for initiated-date and updated-date sorting in web/__tests__/e2e/home.spec.ts and web/__tests__/e2e/search.spec.ts
+- [X] T032 [US3] Add clearly labeled initiated-date and updated-date sort controls to the conversation list page in web/src/app/page.tsx
+- [X] T033 [US3] Add clearly labeled initiated-date and updated-date sort controls to the search page in web/src/app/search/page.tsx
+
+Verification note: New API coverage uses the canonical `tests/api/` directory; `api/tests/test_search.py` does not exist. Sort enums and conversation hook/client forwarding were already present; the tests verify those paths without duplicating their implementation.
 
 **Checkpoint**: User Story 3 should improve date-based discovery even when users stay in existing non-date modes
 
@@ -135,14 +137,14 @@
 
 ### Implementation for User Story 4
 
-- [ ] T034a [US4] Add failing API and integration tests for adjacent period navigation and preserved range context in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
-- [ ] T034 [US4] Add adjacent period calculation and preserved selected-day metadata to calendar queries in chatgpt_archive/search.py
-- [ ] T035 [US4] Expose previous and next period navigation through date-browsing service methods in api/services/archive_service.py
-- [ ] T036 [US4] Accept adjacent period navigation inputs in api/routers/conversations.py
-- [ ] T037a [P] [US4] Add failing component and end-to-end tests for previous and next period navigation with preserved range state in new web/__tests__/components/DateBrowsePeriodNav.test.tsx and new web/__tests__/e2e/date-browse.spec.ts
-- [ ] T037 [P] [US4] Create previous and next period navigation controls in web/src/components/search/DateBrowsePeriodNav.tsx
-- [ ] T038 [US4] Export period navigation controls in web/src/components/search/index.ts
-- [ ] T039 [US4] Wire adjacent navigation and preserved range context into web/src/app/date/page.tsx
+- [X] T034a [US4] Add failing API and integration tests for adjacent period navigation and preserved range context in api/tests/test_conversations.py and tests/integration/test_api_conversations.py
+- [X] T034 [US4] Add adjacent period calculation and preserved selected-day metadata to calendar queries in chatgpt_archive/search.py
+- [X] T035 [US4] Expose previous and next period navigation through date-browsing service methods in api/services/archive_service.py
+- [X] T036 [US4] Accept adjacent period navigation inputs in api/routers/conversations.py
+- [X] T037a [P] [US4] Add failing component and end-to-end tests for previous and next period navigation with preserved range state in new web/__tests__/components/DateBrowsePeriodNav.test.tsx and new web/__tests__/e2e/date-browse.spec.ts
+- [X] T037 [P] [US4] Create previous and next period navigation controls in web/src/components/search/DateBrowsePeriodNav.tsx
+- [X] T038 [US4] Export period navigation controls in web/src/components/search/index.ts
+- [X] T039 [US4] Wire adjacent navigation and preserved range context into web/src/app/date/page.tsx
 
 **Checkpoint**: All user stories should now be independently usable and cumulatively support full date-based discovery
 
@@ -152,13 +154,13 @@
 
 **Purpose**: Align docs and validate the implemented API and web workflows while confirming the CLI surface remains usable and documented.
 
-- [ ] T040 [P] Update API documentation for calendar and date sort endpoints in docs/API.md
-- [ ] T041 [P] Update CLI and product overview documentation for date browsing in README.md
-- [ ] T042 [P] Update command and usage references for date browse and date sort options in docs/USAGE.md
-- [ ] T043 Run the manual API and web validation flow in specs/010-browse-by-date/quickstart.md, including unknown-date access and return-to-browse behavior
-- [ ] T044 Run CLI smoke checks for date-browse and date-sort commands and record the exact working invocations in docs/USAGE.md
-- [ ] T045 Run the focused backend, frontend, and end-to-end commands listed in specs/010-browse-by-date/quickstart.md and record pass/fail results alongside any follow-up notes
-- [ ] T046 Measure date-period query time, day-detail query time, and adjacent-period navigation responsiveness against the thresholds in specs/010-browse-by-date/plan.md, and record the results in specs/010-browse-by-date/quickstart.md
+- [X] T040 [P] Update API documentation for calendar and date sort endpoints in docs/API.md
+- [X] T041 [P] Update CLI and product overview documentation for date browsing in README.md
+- [X] T042 [P] Update command and usage references for date browse and date sort options in docs/USAGE.md
+- [X] T043 Run the manual API and web validation flow in specs/010-browse-by-date/quickstart.md, including unknown-date access and return-to-browse behavior
+- [X] T044 Run CLI smoke checks for date-browse and date-sort commands and record the exact working invocations in docs/USAGE.md
+- [X] T045 Run the focused backend, frontend, and end-to-end commands listed in specs/010-browse-by-date/quickstart.md and record pass/fail results alongside any follow-up notes
+- [X] T046 Measure date-period query time, day-detail query time, and adjacent-period navigation responsiveness against the thresholds in specs/010-browse-by-date/plan.md, and record the results in specs/010-browse-by-date/quickstart.md
 
 ---
 
@@ -275,3 +277,22 @@ T037 [US4] Create period navigation controls in web/src/components/search/DateBr
 - [P] tasks touch different files and can be worked concurrently
 - All tasks use exact file paths so they are directly executable
 - TDD is the default approach for this feature: fail a narrow test first, implement, then widen validation at the checkpoint and final phase
+
+## Phase 7 — Design refinements
+
+These tasks extend the earlier completed work. Each implementation follows its failing tests. No preview-generation backend is included.
+
+- [ ] T050 [P] Add failing state and calendar tests for initial month, independent selection, URL restoration, Today, dropdowns, range mode and empty boundaries in web/__tests__/components/DateBrowseCalendar.test.tsx, DateBrowsePeriodNav.test.tsx and web/__tests__/e2e/date-browse.spec.ts.
+- [ ] T051 Implement calendar controls, five subtle accent shades, unboxed dates and populated-only badges in web/src/components/search/DateBrowseCalendar.tsx and DateBrowsePeriodNav.tsx.
+- [ ] T052 Implement independent visible month and selection, range precedence and URL restoration in web/src/app/date/page.tsx and web/src/components/search/DateBrowseRangeFilter.tsx.
+- [ ] T052a Add failing range-query, API contract and pagination tests in tests/unit/test_search.py and tests/api/test_conversations.py.
+- [ ] T052b Implement the planned by-range read endpoint in chatgpt_archive/search.py, api/services/archive_service.py and api/routers/conversations.py, with aligned models in api/models/responses.py.
+- [ ] T052c Add shared client, hook and paging tests and wire range results through web/src/services/api.ts, web/src/hooks/useDateBrowse.ts and web/src/types/index.ts.
+- [ ] T053 [P] Add failing grouped-row tests for date headings, collapse, pagination boundaries and optional generated preview in web/__tests__/components/DateBrowseResults.test.tsx.
+- [ ] T054 Implement compact grouped rows and accessible collapsible headings in web/src/components/search/DateBrowseResults.tsx and shared conversation presentation components.
+- [ ] T055 [P] Add failing sidebar grouping and active-state tests in web/__tests__/components/SidebarConversationList.test.tsx.
+- [ ] T056 Implement updated-date sidebar grouping and compact rows in web/src/components/layout/SidebarConversationList.tsx using shared presentation.
+- [ ] T057 [P] Add failing return-navigation tests for date, search, sidebar and direct links in web/__tests__/e2e/date-browse.spec.ts and web/__tests__/e2e/home.spec.ts.
+- [ ] T058 Implement validated source-aware return links and state restoration in web/src/app/conversation/[id]/page.tsx and source list links.
+- [ ] T059 Add responsive and keyboard tests, then implement stacked layout and collapsible mobile calendar in web/src/app/date/page.tsx.
+- [ ] T060 Run web TypeScript, focused Vitest and Playwright checks, rebuild the frontend and verify desktop and mobile flows in the browser.
