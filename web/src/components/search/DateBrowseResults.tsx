@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Pagination } from "@/components/common/Pagination";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import type { DateBrowseResponse, UnknownDateGroupResponse } from "@/types";
 
@@ -13,6 +14,8 @@ interface DateBrowseResultsProps {
     isUnknownLoading: boolean;
     onRetryDay?: () => void;
     onRetryUnknown?: () => void;
+    onDayPage?: (offset: number) => void;
+    onUnknownPage?: (offset: number) => void;
 }
 
 function ResultsError({ message, retryLabel, onRetry }: {
@@ -29,7 +32,7 @@ function ResultsError({ message, retryLabel, onRetry }: {
 }
 
 function formatTimestamp(timestamp: number | null): string {
-    if (!timestamp) return "Unknown date";
+    if (timestamp == null) return "Unknown date";
     return new Date(timestamp * 1000).toLocaleString();
 }
 
@@ -64,6 +67,8 @@ export function DateBrowseResults({
     isUnknownLoading,
     onRetryDay,
     onRetryUnknown,
+    onDayPage,
+    onUnknownPage,
 }: DateBrowseResultsProps) {
     return (
         <div className="space-y-6">
@@ -79,7 +84,7 @@ export function DateBrowseResults({
                     <CardDescription>
                         {selectedDate
                             ? "Choose a conversation from the selected initiated-date bucket."
-                            : "Pick a highlighted day in the calendar to browse its conversations."}
+                            : "Pick a day in the calendar to browse its conversations."}
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -93,9 +98,10 @@ export function DateBrowseResults({
                         <p className="text-sm text-muted-foreground">
                             {selectedDate
                                 ? "No conversations are available for this date."
-                                : "Choose a highlighted day to inspect its results."}
+                                : "Choose a day to inspect its results."}
                         </p>
                     )}
+                    {dayResult && onDayPage && <Pagination {...dayResult} onPageChange={onDayPage} />}
                 </CardContent>
             </Card>
 
@@ -118,6 +124,7 @@ export function DateBrowseResults({
                     ) : (
                         <p className="text-sm text-muted-foreground">No unknown-date conversations were found.</p>
                     )}
+                    {unknownGroup && onUnknownPage && <Pagination {...unknownGroup} onPageChange={onUnknownPage} />}
                 </CardContent>
             </Card>
         </div>

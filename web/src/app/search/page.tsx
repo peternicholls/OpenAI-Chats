@@ -7,8 +7,9 @@ import { useSearch } from "@/hooks/useSearch";
 import { LoadingSpinner } from "@/components/common/LoadingSpinner";
 import { Pagination } from "@/components/common/Pagination";
 import { SearchBar, SearchFilters, SearchResults } from "@/components/search";
+import { DateSortControls } from "@/components/search/DateSortControls";
 import { Search } from "lucide-react";
-import type { SearchType } from "@/types";
+import type { SearchSortField, SearchType, SortOrder } from "@/types";
 
 const PAGE_SIZE = 20;
 
@@ -18,6 +19,8 @@ function SearchContent() {
 
     const [query, setQuery] = useState(initialQuery);
     const [searchType, setSearchType] = useState<SearchType>("keyword");
+    const [sortBy, setSortBy] = useState<SearchSortField>("relevance");
+    const [order, setOrder] = useState<SortOrder>("desc");
     const [fromDate, setFromDate] = useState<Date | undefined>(undefined);
     const [toDate, setToDate] = useState<Date | undefined>(undefined);
     const [offset, setOffset] = useState(0);
@@ -35,6 +38,8 @@ function SearchContent() {
     const { data, isLoading, error } = useSearch({
         query,
         searchType,
+        sortBy,
+        order,
         fromDate: fromDateStr,
         toDate: toDateStr,
         limit: PAGE_SIZE,
@@ -75,7 +80,7 @@ function SearchContent() {
             </div>
 
             {/* Filters: Search Type and Date Range */}
-            <div className="mb-6">
+            <div className="mb-6 flex flex-wrap items-center gap-3">
                 <SearchFilters
                     searchType={searchType}
                     onSearchTypeChange={handleSearchTypeChange}
@@ -84,6 +89,9 @@ function SearchContent() {
                     onFromDateChange={handleFromDateChange}
                     onToDateChange={handleToDateChange}
                 />
+                <DateSortControls fields={["relevance", "initiated_date", "updated_date"]} value={sortBy} order={order}
+                    onChange={(field) => { setSortBy(field); setOffset(0); }}
+                    onOrderChange={(direction) => { setOrder(direction); setOffset(0); }} />
             </div>
 
             {/* Results Area */}
@@ -110,6 +118,7 @@ function SearchContent() {
                         results={data.items}
                         query={query}
                         total={data.total}
+                        sortBy={sortBy}
                     />
                     <Pagination
                         total={data.total}

@@ -21,6 +21,7 @@ interface ConversationCardProps {
     selectable?: boolean;
     isSelected?: boolean;
     onSelectChange?: (id: string, selected: boolean) => void;
+    showUpdatedDate?: boolean;
 }
 
 export function ConversationCard({
@@ -28,6 +29,7 @@ export function ConversationCard({
     selectable = false,
     isSelected = false,
     onSelectChange,
+    showUpdatedDate = false,
 }: ConversationCardProps) {
     const handleCheckboxClick = (e: React.MouseEvent) => {
         e.preventDefault();
@@ -53,7 +55,7 @@ export function ConversationCard({
                                 {conversation.title || "[Untitled]"}
                             </CardTitle>
                             <CardDescription>
-                                {formatDate(conversation.create_time)} &middot;{" "}
+                                {showUpdatedDate ? "Last updated" : "Initiated"}: {formatDate(showUpdatedDate ? conversation.update_time : conversation.create_time)} &middot;{" "}
                                 {conversation.message_count} messages
                                 {conversation.model && (
                                     <> &middot; {conversation.model}</>

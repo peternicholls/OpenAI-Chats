@@ -319,10 +319,9 @@ export type SortField = "date" | "title" | "messages" | "initiated_date" | "upda
 export type SortOrder = "asc" | "desc";
 export type CalendarPeriodUnit = "month" | "week";
 
-export interface DateBrowseFilters {
-    timezone?: string;
-    startDate?: string;
-    endDate?: string;
+export interface DateBrowseRange {
+    rangeStart?: string;
+    rangeEnd?: string;
 }
 
 export interface CalendarDayBucket {
@@ -337,6 +336,8 @@ export interface CalendarPeriodResponse {
     period_unit: CalendarPeriodUnit;
     period_start: string;
     period_end: string;
+    previous_period_start?: string | null;
+    next_period_start?: string | null;
     timezone: string;
     range_start: string | null;
     range_end: string | null;
@@ -344,16 +345,14 @@ export interface CalendarPeriodResponse {
     unknown_date_count: number;
 }
 
-export interface DateBrowseCalendarFilters {
+export interface DateBrowseCalendarFilters extends DateBrowseRange {
     periodUnit: CalendarPeriodUnit;
     periodStart: string;
     timezone?: string;
-    rangeStart?: string;
-    rangeEnd?: string;
     enabled?: boolean;
 }
 
-export interface DateBrowseDayFilters {
+export interface DateBrowseDayFilters extends DateBrowseRange {
     date: string;
     timezone?: string;
     limit?: number;
@@ -387,6 +386,8 @@ export interface UnknownDateGroupResponse {
 export interface SearchFilters {
     query: string;
     searchType?: SearchType;
+    sortBy?: SearchSortField;
+    order?: SortOrder;
     fromDate?: string;
     toDate?: string;
     limit?: number;

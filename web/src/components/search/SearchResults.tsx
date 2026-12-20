@@ -5,12 +5,13 @@ import Highlighter from "react-highlight-words";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Clock, MessageSquare } from "lucide-react";
-import type { SearchResult } from "@/types";
+import type { SearchResult, SearchSortField } from "@/types";
 
 interface SearchResultsProps {
     results: SearchResult[];
     query: string;
     total: number;
+    sortBy?: SearchSortField;
 }
 
 /**
@@ -24,8 +25,13 @@ function getSearchWords(query: string): string[] {
         .filter((word) => word.length > 0);
 }
 
-export function SearchResults({ results, query, total }: SearchResultsProps) {
+export function SearchResults({ results, query, total, sortBy = "relevance" }: SearchResultsProps) {
     const searchWords = getSearchWords(query);
+    const byUpdate = sortBy === "updated_date";
+    const dateKey = byUpdate ? "update_time" : "create_time";
+    const displayDate = (timestamp: number | null | undefined) => timestamp == null
+        ? "Unknown date"
+        : new Date(timestamp * 1000).toLocaleDateString();
 
     return (
         <div className="space-y-4">
@@ -49,12 +55,10 @@ export function SearchResults({ results, query, total }: SearchResultsProps) {
                                     />
                                 </h3>
                                 <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
-                                    {result.create_time && (
-                                        <span className="flex items-center gap-1">
-                                            <Clock className="h-3 w-3" />
-                                            {new Date(result.create_time * 1000).toLocaleDateString()}
-                                        </span>
-                                    )}
+                                    <span className="flex items-center gap-1">
+                                        <Clock className="h-3 w-3" />
+                                        {byUpdate ? "Last updated" : "Initiated"}: {displayDate(result[dateKey])}
+                                    </span>
                                     <span className="flex items-center gap-1">
                                         <MessageSquare className="h-3 w-3" />
                                         {result.match_count} match{result.match_count !== 1 ? "es" : ""}

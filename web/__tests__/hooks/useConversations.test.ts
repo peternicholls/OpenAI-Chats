@@ -6,6 +6,21 @@ import { server } from '../mocks/server'
 import { createWrapper } from '../utils/test-utils'
 
 describe('useConversations', () => {
+    it.each(['initiated_date', 'updated_date'] as const)('passes %s to paginated and All requests', async (sortBy) => {
+        const seen: Array<string | null> = []
+        server.use(http.get('*/api/conversations', ({ request }) => {
+            const params = new URL(request.url).searchParams
+            seen.push(params.get('sort_by'))
+            return HttpResponse.json({ items: [], total: 0, limit: Number(params.get('limit')), offset: 0 })
+        }))
+        const { result } = renderHook(() => ({
+            paged: useConversations({ sortBy }),
+            all: useAllConversations({ sortBy }, true, 0),
+        }), { wrapper: createWrapper() })
+        await waitFor(() => expect(result.current.paged.isSuccess && result.current.all.isSuccess).toBe(true))
+        expect(seen).toEqual([sortBy, sortBy])
+    })
+
     it('should start in loading state (FE-HOOK-001)', () => {
         const { result } = renderHook(
             () => useConversations(),

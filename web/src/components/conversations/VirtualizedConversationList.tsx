@@ -12,6 +12,7 @@ interface VirtualizedConversationListProps {
     onSelectChange?: (id: string, selected: boolean) => void;
     loadMore?: () => void;
     estimatedItemHeight?: number;
+    showUpdatedDate?: boolean;
 }
 
 /**
@@ -26,6 +27,7 @@ export function VirtualizedConversationList({
     onSelectChange,
     loadMore,
     estimatedItemHeight = 100,
+    showUpdatedDate,
 }: VirtualizedConversationListProps) {
     const parentRef = useRef<HTMLDivElement>(null);
 
@@ -84,6 +86,7 @@ export function VirtualizedConversationList({
                                     selectable={selectable}
                                     isSelected={selectedIds.has(conversation.id)}
                                     onSelectChange={onSelectChange}
+                                    showUpdatedDate={showUpdatedDate}
                                 />
                             </div>
                         </div>

@@ -1,13 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { format, parseISO, startOfMonth } from "date-fns";
+import { format, isValid, parseISO, startOfMonth, startOfWeek } from "date-fns";
 import { ArrowLeft, CalendarDays } from "lucide-react";
-import { DateBrowseCalendar, DateBrowseResults } from "@/components/search";
+import { DateBrowseCalendar, DateBrowsePeriodNav, DateBrowseRangeFilter, DateBrowseResults } from "@/components/search";
 import { useDateBrowseCalendar, useDateBrowseDay, useUnknownDateBrowse } from "@/hooks/useDateBrowse";
 import { Button } from "@/components/ui/button";
+import type { CalendarPeriodUnit, DateBrowseRange } from "@/types";
 import {
     getBrowseDestinationLabel,
     readRememberedBrowseLocation,
@@ -15,49 +16,92 @@ import {
     sanitizeReturnTo,
 } from "@/lib/dateBrowseNavigation";
 
+function readDate(value: string | null): string | undefined {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return;
+    if (isValid(parseISO(value))) return value;
+}
+
+function startFor(unit: CalendarPeriodUnit, date: Date) {
+    return format(unit === "week" ? startOfWeek(date) : startOfMonth(date), "yyyy-MM-dd");
+}
+
+function subscribeToStorageChange(listener: () => void) {
+    window.addEventListener("storage", listener);
+    return () => window.removeEventListener("storage", listener);
+}
+
+const getServerBrowseLocation = () => null;
+
 function DateBrowseContent() {
     const searchParams = useSearchParams();
-    const [periodStart] = useState(() => format(startOfMonth(new Date()), "yyyy-MM-dd"));
-    const [selectedDate, setSelectedDate] = useState<string | undefined>(undefined);
-    const [returnTo, setReturnTo] = useState<string>("/");
+    const [today] = useState(() => new Date());
+    const [dayOffset, setDayOffset] = useState(0);
+    const [unknownOffset, setUnknownOffset] = useState(0);
+    const requestedReturnTo = sanitizeReturnTo(searchParams.get("returnTo"));
+    const rememberedReturnTo = useSyncExternalStore(subscribeToStorageChange, readRememberedBrowseLocation, getServerBrowseLocation);
+    const returnTo = requestedReturnTo ?? rememberedReturnTo ?? "/";
+    const periodUnit = searchParams.get("view") === "week" ? "week" : "month";
+    const periodStart = readDate(searchParams.get("period")) ?? startFor(periodUnit, today);
+    const rangeStart = readDate(searchParams.get("from"));
+    const rangeEnd = readDate(searchParams.get("to"));
+    const range = rangeStart && rangeEnd && rangeStart > rangeEnd ? {} : { rangeStart, rangeEnd };
+    const rangeActive = !!(range.rangeStart || range.rangeEnd);
 
     useEffect(() => {
-        const requestedReturnTo = sanitizeReturnTo(searchParams.get("returnTo"));
         if (requestedReturnTo) {
             rememberBrowseLocation(requestedReturnTo);
-            setReturnTo(requestedReturnTo);
-            return;
         }
-
-        setReturnTo(readRememberedBrowseLocation() ?? "/");
-    }, [searchParams]);
+    }, [requestedReturnTo]);
 
     const calendarQuery = useDateBrowseCalendar({
-        periodUnit: "month",
+        periodUnit,
         periodStart,
+        ...range,
     });
 
+    const requestedDay = searchParams.get("day");
+    const selectedDate = requestedDay === null
+        ? calendarQuery.data?.days.find((day) => day.has_conversations)?.date
+        : calendarQuery.data?.days.find((day) => day.date === requestedDay && (!rangeActive || day.is_in_range))?.date;
     const dayQuery = useDateBrowseDay({
         date: selectedDate || "",
         enabled: !!selectedDate,
+        offset: dayOffset,
+        ...range,
     });
 
-    const unknownQuery = useUnknownDateBrowse({ limit: 10 });
+    const unknownQuery = useUnknownDateBrowse({ limit: 10, offset: unknownOffset });
 
-    useEffect(() => {
-        if (selectedDate || !calendarQuery.data) {
-            return;
-        }
+    function updateLocation(changes: Record<string, string | undefined>) {
+        const url = new URL(window.location.href);
+        Object.entries(changes).forEach(([key, value]) => {
+            if (value) url.searchParams.set(key, value);
+            else url.searchParams.delete(key);
+        });
+        setDayOffset(0);
+        window.history.replaceState(null, "", url);
+    }
 
-        const firstActiveDay = calendarQuery.data.days.find((day) => day.has_conversations);
-        if (firstActiveDay) {
-            setSelectedDate(firstActiveDay.date);
-        }
-    }, [calendarQuery.data, selectedDate]);
+    function applyRange(next: DateBrowseRange) {
+        const excluded = selectedDate && (
+            (next.rangeStart && selectedDate < next.rangeStart) ||
+            (next.rangeEnd && selectedDate > next.rangeEnd)
+        );
+        const visibleEnd = calendarQuery.data?.period_end;
+        const anchor = next.rangeStart && visibleEnd && next.rangeStart > visibleEnd ? next.rangeStart
+            : next.rangeEnd && next.rangeEnd < periodStart ? next.rangeEnd : undefined;
+        updateLocation({
+            from: next.rangeStart, to: next.rangeEnd,
+            day: excluded || anchor ? "none" : selectedDate ?? "none",
+            period: anchor ? startFor(periodUnit, parseISO(anchor)) : periodStart,
+        });
+    }
 
-    const periodLabel = calendarQuery.data
-        ? format(parseISO(calendarQuery.data.period_start), "MMMM yyyy")
-        : format(parseISO(periodStart), "MMMM yyyy");
+    const emptyRange = rangeActive && calendarQuery.data &&
+        !calendarQuery.data.days.some((day) => day.has_conversations);
+
+    const shownStart = calendarQuery.data?.period_start ?? periodStart;
+    const periodLabel = format(parseISO(shownStart), periodUnit === "month" ? "MMMM yyyy" : "'Week of' MMMM d, yyyy");
     const returnLabel = getBrowseDestinationLabel(returnTo);
 
     return (
@@ -82,11 +126,28 @@ function DateBrowseContent() {
                 </Button>
             </div>
 
+            <DateBrowseRangeFilter key={`${range.rangeStart ?? ""}/${range.rangeEnd ?? ""}`} range={range} onChange={applyRange} />
+
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-                <div>
+                <div className="space-y-3">
+                    <DateBrowsePeriodNav unit={periodUnit}
+                        previous={calendarQuery.data?.previous_period_start}
+                        next={calendarQuery.data?.next_period_start}
+                        onNavigate={(start) => updateLocation({ period: start, day: "none" })}
+                        onUnitChange={(unit) => {
+                            if (unit === periodUnit) return;
+                            updateLocation({ view: unit, period: startFor(unit, parseISO(selectedDate ?? shownStart)), day: selectedDate ?? "none" });
+                        }} />
+                    {emptyRange && (
+                        <div role="status" className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                            No conversations in this range for the visible period.
+                            <Button variant="outline" size="sm" onClick={() => applyRange({})}>Clear date range</Button>
+                        </div>
+                    )}
                     {calendarQuery.isError ? (
                         <div className="rounded-xl border bg-card p-6 text-sm text-destructive shadow-sm">
                             Failed to load the date-browsing calendar.
+                            <Button variant="outline" size="sm" onClick={() => { void calendarQuery.refetch(); }}>Retry calendar</Button>
                         </div>
                     ) : calendarQuery.data ? (
                         <DateBrowseCalendar
@@ -94,7 +155,8 @@ function DateBrowseContent() {
                             periodStart={calendarQuery.data.period_start}
                             days={calendarQuery.data.days}
                             selectedDate={selectedDate}
-                            onSelectDate={setSelectedDate}
+                            rangeActive={rangeActive}
+                            onSelectDate={(day) => updateLocation({ day })}
                         />
                     ) : (
                         <div className="rounded-xl border bg-card p-6 text-sm text-muted-foreground shadow-sm">
@@ -111,6 +173,8 @@ function DateBrowseContent() {
                     isUnknownLoading={unknownQuery.isLoading || (unknownQuery.isError && unknownQuery.isFetching)}
                     onRetryDay={dayQuery.isError ? () => { void dayQuery.refetch(); } : undefined}
                     onRetryUnknown={unknownQuery.isError ? () => { void unknownQuery.refetch(); } : undefined}
+                    onDayPage={setDayOffset}
+                    onUnknownPage={setUnknownOffset}
                 />
             </div>
         </div>

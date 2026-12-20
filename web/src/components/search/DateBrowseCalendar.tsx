@@ -10,6 +10,7 @@ interface DateBrowseCalendarProps {
     periodStart: string;
     days: CalendarDayBucket[];
     selectedDate?: string;
+    rangeActive?: boolean;
     onSelectDate: (date: string) => void;
 }
 
@@ -27,8 +28,10 @@ function dayNumber(date: string): string {
 
 export function DateBrowseCalendar({
     periodLabel,
+    periodStart,
     days,
     selectedDate,
+    rangeActive,
     onSelectDate,
 }: DateBrowseCalendarProps) {
     return (
@@ -49,6 +52,9 @@ export function DateBrowseCalendar({
                     <span>Sat</span>
                 </div>
                 <div className="mt-3 grid grid-cols-7 gap-2">
+                    {Array.from({ length: new Date(`${periodStart}T00:00:00`).getDay() }, (_, index) => (
+                        <span key={index} aria-hidden="true" />
+                    ))}
                     {days.map((day) => {
                         const isSelected = selectedDate === day.date;
                         return (
@@ -56,9 +62,10 @@ export function DateBrowseCalendar({
                                 key={day.date}
                                 variant={isSelected ? "default" : "outline"}
                                 className="h-16 flex-col gap-1"
-                                disabled={!day.has_conversations}
+                                disabled={rangeActive && !day.is_in_range}
                                 onClick={() => onSelectDate(day.date)}
                                 aria-label={formatDayLabel(day.date)}
+                                aria-pressed={isSelected}
                             >
                                 <span className="text-sm font-semibold">{dayNumber(day.date)}</span>
                                 {day.has_conversations ? (

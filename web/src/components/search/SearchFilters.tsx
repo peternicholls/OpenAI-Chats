@@ -47,7 +47,7 @@ export function SearchFilters({
                 value={searchType}
                 onValueChange={(v) => onSearchTypeChange(v as SearchType)}
             >
-                <SelectTrigger className="w-32">
+                <SelectTrigger aria-label="Search type" className="w-32">
                     <SelectValue placeholder="Search type" />
                 </SelectTrigger>
                 <SelectContent>

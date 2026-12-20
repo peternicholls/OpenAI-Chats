@@ -12,6 +12,8 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { queryKeys } from '@/hooks/queryKeys'
 import { useDateBrowseCalendar, useDateBrowseDay, useUnknownDateBrowse } from '@/hooks/useDateBrowse'
 import { createWrapper } from '../utils/test-utils'
+import { http, HttpResponse } from 'msw'
+import { server } from '../mocks/server'
 
 describe('date browse query keys', () => {
     it('creates distinct calendar, day, and unknown-date keys', () => {
@@ -37,6 +39,20 @@ describe('date browse query keys', () => {
 })
 
 describe('useDateBrowse hooks', () => {
+    it.each([
+        { rangeStart: '2026-05-14' }, { rangeEnd: '2026-05-14' },
+        { rangeStart: '2026-05-14', rangeEnd: '2026-05-14' },
+    ])('forwards only supplied day bounds: %j', async (bounds) => {
+        const requested = vi.fn()
+        server.use(http.get('*/api/conversations/by-date', ({ request }) => {
+            const params = new URL(request.url).searchParams
+            requested(params.get('range_start'), params.get('range_end'))
+            return HttpResponse.json({ total: 0, items: [] })
+        }))
+        renderHook(() => useDateBrowseDay({ date: '2026-05-14', ...bounds }), { wrapper: createWrapper() })
+        await waitFor(() => expect(requested).toHaveBeenCalledWith(bounds.rangeStart ?? null, bounds.rangeEnd ?? null))
+    })
+
     it('loads calendar data with viewer timezone fallback', async () => {
         const { result } = renderHook(
             () => useDateBrowseCalendar({ periodUnit: 'month', periodStart: '2026-05-01' }),

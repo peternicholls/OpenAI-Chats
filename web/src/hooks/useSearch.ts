@@ -7,14 +7,7 @@ export function useSearch(filters: SearchFilters & { enabled?: boolean }) {
     const { enabled = true, ...searchFilters } = filters;
     return useQuery({
         queryKey: queryKeys.search.results(searchFilters),
-        queryFn: () => api.search({
-            query: searchFilters.query,
-            fromDate: searchFilters.fromDate,
-            toDate: searchFilters.toDate,
-            limit: searchFilters.limit,
-            offset: searchFilters.offset,
-            searchType: searchFilters.searchType,
-        }),
+        queryFn: () => api.search(searchFilters),
         enabled: enabled && !!searchFilters.query,
         staleTime: 30_000,
     });

@@ -9,6 +9,7 @@ import { ConversationCard } from "@/components/conversations/ConversationCard";
 import { VirtualizedConversationList } from "@/components/conversations/VirtualizedConversationList";
 import { Pagination } from "@/components/common/Pagination";
 import { ConversationListSkeleton } from "@/components/conversations/ConversationListSkeleton";
+import { DateSortControls } from "@/components/search/DateSortControls";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -18,7 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ArrowUpDown, Download, X, List } from "lucide-react";
+import { Download, X, List } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import type { SortField, SortOrder, ExportFormatCode } from "@/types";
@@ -41,7 +42,7 @@ function ConversationsContent() {
   const { data: settings } = useSettings();
   const pageSize = settings?.items_per_page ?? DEFAULT_PAGE_SIZE;
 
-  const [sortBy, setSortBy] = useState<SortField>("date");
+  const [sortBy, setSortBy] = useState<SortField>("initiated_date");
   const [order, setOrder] = useState<SortOrder>("desc");
   const [offset, setOffset] = useState(0);
   const [selectMode, setSelectMode] = useState(false);
@@ -196,30 +197,19 @@ function ConversationsContent() {
               >
                 Select
               </Button>
-              <Select value={sortBy} onValueChange={(value) => {
-                setSortBy(value as SortField);
-                resetListPosition();
-              }}>
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue placeholder="Sort by" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="date">Date</SelectItem>
-                  <SelectItem value="title">Title</SelectItem>
-                  <SelectItem value="messages">Messages</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={() => {
-                  setOrder(order === "desc" ? "asc" : "desc");
+              <DateSortControls
+                fields={["initiated_date", "updated_date", "title", "messages"]}
+                value={sortBy}
+                order={order}
+                onChange={(field) => {
+                  setSortBy(field);
                   resetListPosition();
                 }}
-                title={`Sort ${order === "desc" ? "ascending" : "descending"}`}
-              >
-                <ArrowUpDown className="h-4 w-4" />
-              </Button>
+                onOrderChange={(direction) => {
+                  setOrder(direction);
+                  resetListPosition();
+                }}
+              />
             </>
           )}
         </div>
@@ -247,6 +237,7 @@ function ConversationsContent() {
                 selectable={selectMode}
                 selectedIds={selectedIds}
                 onSelectChange={handleSelectChange}
+                showUpdatedDate={sortBy === "updated_date"}
                 loadMore={all.hasNextPage && !all.isFetching && !all.isError ? loadMore : undefined}
               />
               {all.isFetchingNextPage && <p role="status">Loading more conversations…</p>}
@@ -274,6 +265,7 @@ function ConversationsContent() {
                     selectable={selectMode}
                     isSelected={selectedIds.has(conversation.id)}
                     onSelectChange={handleSelectChange}
+                    showUpdatedDate={sortBy === "updated_date"}
                   />
                 ))}
               </div>

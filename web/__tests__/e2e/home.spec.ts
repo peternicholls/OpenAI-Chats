@@ -1,6 +1,27 @@
 import { test, expect } from '@playwright/test'
 
 test.describe('Home Page', () => {
+    test('switches from initiated to last updated order without leaving the list', async ({ page }) => {
+        const row = (id: string, create_time: number, update_time: number) => ({
+            id, title: `Date sort ${id}`, create_time, update_time,
+            message_count: 0, tags: [], is_favorite: false,
+        })
+        const older = row('older', 1700000000, 1700200000)
+        const newer = row('newer', 1700100000, 1700100001)
+        await page.route(/\/api\/conversations\?/, (route) => {
+            const params = new URL(route.request().url()).searchParams
+            const items = params.get('sort_by') === 'updated_date' ? [older, newer] : [newer, older]
+            return route.fulfill({ json: { items, total: 2, offset: 0, limit: 20 } })
+        })
+        await page.goto('/')
+        const cards = page.getByRole('main').getByRole('link', { name: /date sort (older|newer)/i })
+        await expect(cards.first()).toContainText('Date sort newer')
+        await page.getByRole('combobox', { name: 'Sort by' }).click()
+        await page.getByRole('option', { name: 'Last updated date' }).click()
+        await expect(cards.first()).toContainText('Date sort older')
+        await expect(page).toHaveURL('/')
+    })
+
     test('should display the main heading', async ({ page }) => {
         await page.goto('/')
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -8,7 +29,7 @@ test.describe('Home Page', () => {
 
     test('should display navigation elements', async ({ page }) => {
         await page.goto('/')
-        await expect(page.locator('nav')).toBeVisible()
+        await expect(page.getByRole('navigation', { name: 'Archive sections' })).toBeVisible()
     })
 
     test('should display search functionality', async ({ page }) => {
@@ -54,7 +75,7 @@ test.describe('All conversations', () => {
             const params = new URL(route.request().url()).searchParams
             const limit = Number(params.get('limit'))
             const offset = Number(params.get('offset'))
-            if (limit === 100) offsets.push(offset)
+            if (limit === 100 && params.get('sort_by') === 'initiated_date') offsets.push(offset)
             return route.fulfill({
                 json: { items: rows.slice(offset, offset + limit), total: rows.length, offset, limit },
             })
@@ -98,15 +119,16 @@ test.describe('All conversations', () => {
             const params = new URL(route.request().url()).searchParams
             const limit = Number(params.get('limit'))
             const offset = Number(params.get('offset'))
-            if (limit > 100 || (limit === 100 && offset === 0 && failFirst)) {
+            const isMainBatch = params.get('sort_by') === 'initiated_date' && limit >= 100
+            if (isMainBatch && (limit > 100 || (offset === 0 && failFirst))) {
                 failFirst = false
                 return route.fulfill({
                     status: 422,
                     json: { detail: [{ loc: ['query', 'limit'], msg: 'Limit must be at most 100' }] },
                 })
             }
-            if (limit === 100) offsets.push(offset)
-            if (offset === 100 && failNext) {
+            if (isMainBatch) offsets.push(offset)
+            if (isMainBatch && offset === 100 && failNext) {
                 failNext = false
                 return route.fulfill({ status: 429, json: { detail: 'Try again later' } })
             }
@@ -153,7 +175,7 @@ test.describe('All conversations', () => {
         expect(exportedIds).toEqual(rows.slice(0, 100).map(row => row.id))
 
         await page.getByRole('button', { name: 'Pages', exact: true }).click()
-        await expect(page.getByText(rows[0].title, { exact: true })).toBeVisible()
+        await expect(page.getByRole('main').getByText(rows[0].title, { exact: true })).toBeVisible()
         await expect(list).toHaveCount(0)
     })
 
@@ -204,7 +226,7 @@ test.describe('All conversations', () => {
             await expect(list.getByRole('link')).toHaveCount(1)
             await expect(list.getByText(rows[4].title, { exact: true })).toBeVisible()
             await page.getByText('Empty(0)', { exact: true }).click()
-            await expect(page.getByText('No conversations yet')).toBeVisible()
+            await expect(page.getByRole('main').getByText('No conversations yet', { exact: true })).toBeVisible()
             await page.getByRole('button', { name: 'Pages', exact: true }).click()
             await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveCount(0)
         } finally {
